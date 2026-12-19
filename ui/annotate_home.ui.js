@@ -80,7 +80,7 @@ function AnnotateHome(ctx) {
     UI.Spacer({ height: 8 }),
     stepRow("01", "点屏幕上的悬浮球，自动截取当前屏幕"),
     stepRow("02", "在全屏批注层里用画笔、矩形、箭头圈画重点，可填写说明"),
-    stepRow("03", "点「完成」，带标注的图片和说明会直接发送到当前对话")
+    stepRow("03", "点「完成」立即把带标注图片和说明发送到当前对话（默认触发 AI 回复）")
   ]));
 
   var recentBody = [
