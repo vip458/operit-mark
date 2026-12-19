@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "api_version": "2.0.1",
+  "toolpkg_id": "com.operit.screen_annotate",
+  "version": "0.3.0",
+  "author": ["Operit"],
+  "main": "main.js",
+  "display_name": {
+    "zh": "屏幕批注",
+    "en": "Screen Annotate"
+  },
+  "description": {
+    "zh": "常驻悬浮球：点一下截屏并在全屏层圈画批注，完成后带标注图片和说明自动放进 Operit2 聊天输入框。",
+    "en": "Floating ball: tap to capture and annotate the screen, then drop the annotated image and note into the Operit2 chat composer."
+  },
+  "subpackages": [
+    {
+      "id": "annotate",
+      "entry": "packages/annotate.js",
+      "enabled_by_default": true,
+      "display_name": {
+        "zh": "屏幕批注工具",
+        "en": "Screen Annotate Tools"
+      },
+      "description": {
+        "zh": "常驻悬浮球截屏批注，完成后把带标注图片与说明放进 Operit2 输入框。",
+        "en": "Floating ball screen annotation that drops the annotated image and note into the Operit2 composer."
+      }
+    }
+  ]
+}

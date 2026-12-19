@@ -1,0 +1,13 @@
+# build / temp
+*.zip
+*.tmp
+*.log
+
+# ignore accidental local artifacts outside dist
+artifacts/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
