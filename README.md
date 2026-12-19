@@ -13,7 +13,7 @@
 
 ## 安装
 
-1. 在 Operit2 中打开 `包管理 → 插件 → 导入`，选择 `dist/com.operit.screen_annotate-0.3.0.toolpkg`（或自行从源码打包）。
+1. 从本仓库的 [Releases](../../releases) 页面下载 `com.operit.screen_annotate-0.3.0.toolpkg`（或自行从源码打包），在 Operit2 中打开 `包管理 → 插件 → 导入` 并选择该文件。
 
    > .toolpkg 本质上是源码目录的 zip 包。
 2. 确认插件已启用。
@@ -62,9 +62,9 @@ com.operit.screen_annotate/
 │   ├── annotator.ui.js         # 全屏批注层（WebView + Canvas）
 │   ├── capture_hint.ui.js      # 延时截屏提示浮窗
 │   └── annotate_home.ui.js     # 工具箱首页
-└── dist/
-    └── com.operit.screen_annotate-0.3.0.toolpkg
 ```
+
+打包产物（`.toolpkg`）不纳入仓库，随版本发布在 Releases。
 
 ## 开发与打包
 
