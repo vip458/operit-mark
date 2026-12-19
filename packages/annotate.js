@@ -213,15 +213,59 @@ async function cancel_annotation(args) {
   return { ok: true, cancelled: true };
 }
 
+async function ipcSessionLock(action, token, timeoutMs) {
+  try {
+    if (ToolPkg && ToolPkg.ipc && ToolPkg.ipc.call) {
+      var r = await ToolPkg.ipc.call("annotate.session_lock", { action: action, token: token, timeoutMs: timeoutMs });
+      if (r && typeof r === "object") return r;
+    }
+  } catch (e) {}
+  return null;
+}
+
+// 统一入口闸门：main 里的原子锁优先，再补一层会话文件检查（跨重启兜底）。
+async function acquireSession(token, timeoutMs) {
+  var ipcRes = await ipcSessionLock("acquire", token, timeoutMs);
+  if (ipcRes && !ipcRes.ok) {
+    return { ok: false, busy: true, error: ipcRes.error || "已有批注正在进行中，请先完成或取消后再试" };
+  }
+  var existing = await readJson(sessionPath());
+  if (existing && existing.token && existing.token !== token && sessionIsActive(existing)) {
+    if (ipcRes && ipcRes.acquired) await ipcSessionLock("release", token, 0);
+    return { ok: false, busy: true, error: "已有批注正在进行中，请先完成或取消后再试" };
+  }
+  return { ok: true, acquired: true };
+}
+
+async function releaseSession(token) {
+  await ipcSessionLock("release", token, 0);
+}
+
+// 清理只作用于本次会话：会话文件已被其它会话接管时不关闭窗口、不删别人的会话。
+async function cleanupOwnSession(token) {
+  var cur = await readJson(sessionPath());
+  if (!cur || String(cur.token) === String(token)) {
+    try { await ToolPkg.ui.floatingWindows.close(WINDOW_ID); } catch (e) {}
+    await deleteQuiet(sessionPath());
+  }
+}
+
+async function hasActiveSession() {
+  var probe = await ipcSessionLock("probe");
+  if (probe && probe.busy) return true;
+  var s = await readJson(sessionPath());
+  return !!(s && s.token && sessionIsActive(s));
+}
+
 async function runAnnotator(opts) {
   var fw = ToolPkg.ui.floatingWindows;
   var timeoutMs = Math.max(5000, Math.min(600000, Number(opts.timeoutMs) || 180000));
-  // 单例会话：已有未过期会话（悬浮球或 AI 工具启动的）时直接拒绝，不覆盖也不关闭它的窗口。
-  var existing = await readJson(sessionPath());
-  if (existing && existing.token && sessionIsActive(existing)) {
-    return { ok: false, busy: true, error: "已有批注正在进行中，请先完成或取消后再试" };
-  }
   var token = makeToken();
+  // 单例会话：已有未过期会话（悬浮球或 AI 工具启动的）时直接拒绝，不覆盖也不关闭它的窗口。
+  var gate = await acquireSession(token, timeoutMs);
+  if (!gate.ok) {
+    return { ok: false, busy: true, error: gate.error || "已有批注正在进行中，请先完成或取消后再试" };
+  }
   var session = {
     token: token,
     imagePath: opts.imagePath,
@@ -232,6 +276,12 @@ async function runAnnotator(opts) {
   };
   await writeJson(sessionPath(), session);
   await deleteQuiet(resultPath(token));
+  // 回读确认会话文件仍属于本次 token，防止并行调用互相覆盖。
+  var written = await readJson(sessionPath());
+  if (!written || String(written.token) !== String(token)) {
+    await releaseSession(token);
+    return { ok: false, busy: true, error: "批注会话被其它调用抢占，已中止" };
+  }
   // 此时没有活跃会话，残留的旧批注窗口可以安全关闭（首次创建会失败，忽略即可）。
   try { await fw.close(WINDOW_ID); } catch (e0) {}
   var opened = null;
@@ -248,7 +298,8 @@ async function runAnnotator(opts) {
     openError = String(e1 && e1.message ? e1.message : e1);
   }
   if (openError) {
-    await deleteQuiet(sessionPath());
+    await cleanupOwnSession(token);
+    await releaseSession(token);
     return { ok: false, error: "打开批注悬浮层失败：" + openError };
   }
   var started = Date.now();
@@ -261,13 +312,8 @@ async function runAnnotator(opts) {
     }
     await Tools.System.sleep(250);
   }
-  // 清理只作用于本次会话：若会话文件已被其它会话接管，则不关闭窗口、不删别人的会话。
-  var cur = await readJson(sessionPath());
-  var ownedByUs = !cur || String(cur.token) === String(token);
-  if (ownedByUs) {
-    try { await fw.close(WINDOW_ID); } catch (e2) {}
-    await deleteQuiet(sessionPath());
-  }
+  await cleanupOwnSession(token);
+  await releaseSession(token);
   await deleteQuiet(rp);
   if (!result) {
     return { ok: false, error: "等待批注超时（" + timeoutMs + "ms）", timeout: true, elapsedMs: Date.now() - started };
@@ -342,6 +388,10 @@ async function captureScreen() {
 
 async function annotate_screen(args) {
   var fw = ToolPkg.ui.floatingWindows;
+  // 入口统一闸门：已有批注进行中时直接拒绝，不弹提示浮窗、不截屏，避免干扰正在进行的批注。
+  if (await hasActiveSession()) {
+    return { ok: false, busy: true, error: "已有批注正在进行中，请先完成或取消后再试" };
+  }
   var delayRaw = args && args.delayMs !== undefined ? Number(args.delayMs) : 3000;
   var delay = isNaN(delayRaw) ? 3000 : Math.max(0, Math.min(8000, delayRaw));
   if (delay > 0) {
@@ -714,6 +764,10 @@ function deliverySummary(d) {
 
 async function ball_quick(args) {
   var fw = ToolPkg.ui.floatingWindows;
+  // 入口统一闸门：已有批注进行中时直接拒绝，不隐藏悬浮球、不截屏。
+  if (await hasActiveSession()) {
+    return { ok: false, busy: true, error: "已有批注正在进行中，请先完成或取消后再试" };
+  }
   try { await fw.hide(BALL_ID); } catch (e0) {}
   await Tools.System.sleep(220);
   var cap = await captureScreen();
