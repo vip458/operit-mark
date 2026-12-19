@@ -282,15 +282,15 @@ function Annotator(ctx) {
       var s = res;
       if (typeof s === "string") { try { s = JSON.parse(s); } catch (e) { s = null; } }
       if (!s || !s.ok || !s.imageBase64) {
-        log("session_error", null, (s && s.error) || "没有会话");
-        setErrText((s && s.error) || "没有待批注的图片");
+        log("session_error", s && s._meta ? JSON.stringify(s._meta).slice(0, 800) : null, (s && s.error) || "没有会话");
+        setErrText(((s && s.error) || "没有待批注的图片") + (s && s._caller ? " [caller=" + s._caller + "]" : ""));
         setReady(true);
         return;
       }
       PAGE.token = String(s.token || "");
       var dataUrl = "data:" + (s.mime || "image/png") + ";base64," + s.imageBase64;
       PAGE.html = buildHtml(dataUrl, s.note || "");
-      log("session_loaded", JSON.stringify({ token: PAGE.token, htmlLen: PAGE.html.length }), null);
+      log("session_loaded", JSON.stringify({ token: PAGE.token, htmlLen: PAGE.html.length, caller: s._caller || "" }), null);
       setReady(true);
     }).catch(function (e) {
       var msg = String(e && e.message ? e.message : e);
