@@ -1,4 +1,4 @@
-// 常驻悬浮球：点击后截屏并进入批注，完成后自动把带标注图片放进 Operit2 输入框。
+// 常驻悬浮球：点击后截屏并进入批注，完成后把带标注图片与说明发送到当前对话。
 function Ball(ctx) {
   var UI = ctx.UI;
   var M = ctx.Modifier;
