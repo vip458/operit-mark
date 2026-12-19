@@ -54,7 +54,7 @@ function buildHtml(dataUrl, note) {
   L.push('    </button>');
   L.push('    <div class="titlewrap">');
   L.push('      <div class="title">批注截图</div>');
-  L.push('      <div class="sub">圈出要点，完成后放进 Operit 输入框</div>');
+  L.push('      <div class="sub">圈出要点，完成后发送到当前对话</div>');
   L.push('    </div>');
   L.push('    <button class="done" id="done">完成</button>');
   L.push('  </header>');
@@ -63,7 +63,7 @@ function buildHtml(dataUrl, note) {
   L.push('    <div id="hint">自由圈画重点 · 可撤销或清空</div>');
   L.push('  </div>');
   L.push('  <footer>');
-  L.push('    <div class="note-card"><textarea id="note" maxlength="400" placeholder="补充说明（可选），会和标注图一起放进输入框"></textarea></div>');
+  L.push('    <div class="note-card"><textarea id="note" maxlength="400" placeholder="补充说明（可选），会和标注图一起发送到当前对话"></textarea></div>');
   L.push('    <div class="toolbar">');
   L.push('      <div class="tools">');
   L.push('        <button class="tool active" id="tool-pen" aria-label="画笔">');
