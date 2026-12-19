@@ -54,7 +54,7 @@ function buildHtml(dataUrl, note) {
   L.push('    </button>');
   L.push('    <div class="titlewrap">');
   L.push('      <div class="title">批注截图</div>');
-  L.push('      <div class="sub">圈出要点，完成后发送到当前对话</div>');
+  L.push('      <div class="sub">圈出要点，点完成即发送到当前对话</div>');
   L.push('    </div>');
   L.push('    <button class="done" id="done">完成</button>');
   L.push('  </header>');
