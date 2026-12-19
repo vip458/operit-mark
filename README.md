@@ -1,13 +1,13 @@
 # 屏幕批注 · Screen Annotate（Operit ToolPkg 插件）
 
-一个给 **Operit2** 用的 ToolPkg 插件：屏幕右侧常驻一个悬浮球，点一下就截屏进入全屏批注层，圈画并写说明后，点「完成」即通过宿主官方 Chat API 把带标注的图片和说明直接发送到当前对话。
+一个给 **Operit2** 用的 ToolPkg 插件：屏幕右侧常驻一个悬浮球，点一下就截屏进入全屏批注层，圈画并写说明后，点「完成」**立即**通过宿主官方 Chat API 把带标注的图片和说明发送到当前对话，**默认触发 AI 回复**。插件不会把图片/说明只填进聊天输入框让你预览后再决定发送。
 
 ## 功能
 
 - **常驻悬浮球**：白色圆形 + 黑色铅笔图标，可拖动；插件启用后自动创建并保持常驻。
 - **一键截屏批注**：点悬浮球自动隐藏它 → 截取当前屏幕 → 打开全屏批注层（浅灰底 `#F5F6F8`、纯白 18dp 圆角卡片、强调色 `#FF612E`）。
 - **画布工具**：画笔 / 矩形 / 箭头 / 撤销 / 清空，四色可选（橙、黑、蓝、绿），支持说明输入框（最多 400 字）。
-- **完成即发送**：保存标注图为 JPEG（`/sdcard/MT2/screen_annotate/annotated-<时间戳>.jpg` 并注册到媒体库），随后调用 `Tools.Chat.sendMessage` 把「图片附件 + 说明文字」作为一条真实用户消息提交到当前对话（`runtime: "main"`，`turn.kind` 默认 `execute` 触发 AI 回复，传 `turn: "record"` 则只记录进历史、不触发回复）。
+- **完成即发送（不是填输入框）**：保存标注图为 JPEG（`/sdcard/MT2/screen_annotate/annotated-<时间戳>.jpg` 并注册到媒体库），随后调用 `Tools.Chat.sendMessage` 把「图片附件 + 说明文字」作为一条真实用户消息提交到当前对话（`runtime: "main"`，`turn.kind` 默认 `execute` **立即触发 AI 回复**，传 `turn: "record"` 则只记录进历史、不触发回复）。用户无法先在输入框预览再决定是否发送；如需先确认内容，请用 `annotate_image` / `annotate_screen` 单独保存，再用 `deliver_annotation` 发送。
 - **真实回执校验**：只有宿主回执 `outcome.type === "committed"` 且 `outcome.status === "completed"`、并带有 `userMessageTimestamp` 才算成功；否则原样返回失败原因（不谎报成功）。
 - **工具接口**（给 AI / 自动化使用）：
   - `annotate_image(imagePath, note?, timeoutMs?)`：对已有图片打开批注层，只保存不发送；
@@ -19,7 +19,7 @@
 
 ## 安装
 
-1. 从本仓库的 [Releases](../../releases) 页面下载 `com.operit.screen_annotate-0.5.0.toolpkg`（或自行从源码打包），在 Operit2 中打开 `包管理 → 插件 → 导入` 并选择该文件。
+1. 从本仓库的 [Releases](../../releases) 页面下载 `com.operit.screen_annotate-0.5.1.toolpkg`（或自行从源码打包），在 Operit2 中打开 `包管理 → 插件 → 导入` 并选择该文件。
 
    > .toolpkg 本质上是源码目录的 zip 包。
 2. 确认插件已启用。
@@ -30,10 +30,10 @@
 1. 屏幕右侧出现白色圆形铅笔悬浮球。
 2. 在任意界面点击悬浮球。
 3. 进入批注层：用画笔、矩形、箭头圈出重点，可填写说明。
-4. 点右上角「完成」，插件自动把带标注图片与说明发送到当前对话：
+4. 点右上角「完成」后**立即**把带标注图片与说明发送到当前对话（默认触发 AI 回复，进不到输入框预览）：
    - 悬浮球自动恢复显示；
    - 返回结果包含对话 id、`userMessageTimestamp` 与回执状态；
-   - 若发送失败，会保留已保存图片并返回真实错误，可调用 `deliver_annotation` 重试。
+   - 若发送失败，会保留已保存图片并返回真实错误，可调用 `deliver_annotation`（可传 `chatId` 指定对话、`turn: "record"` 只记录不触发回复）重试。
 
 ## 权限与运行条件
 
@@ -79,7 +79,7 @@ com.operit.screen_annotate/
 
 ```sh
 cd com.operit.screen_annotate
-zip -r ../dist/com.operit.screen_annotate-0.5.0.toolpkg manifest.json main.js packages ui
+zip -r ../dist/com.operit.screen_annotate-0.5.1.toolpkg manifest.json main.js packages ui
 ```
 
 然后在 Operit2 中 `包管理 → 插件 → 导入` 该 `.toolpkg` 文件。
