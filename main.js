@@ -75,6 +75,74 @@ function onBallWatch() {
   return ensureBall();
 }
 
+// —— 批注界面内部数据通道（仅插件内 JS 的 IPC，不注册为模型可调用的工具）——
+function ipcSessionPath() {
+  return getPluginConfigDir() + "/current-session.json";
+}
+
+async function ipcReadText(p) {
+  var r = await Tools.Files.read(p);
+  if (r && typeof r === "object" && r.content !== undefined) return r.content;
+  return r;
+}
+
+async function ipcGetSession() {
+  try {
+    var txt = await ipcReadText(ipcSessionPath());
+    if (!txt) return { ok: false, error: "没有待批注的会话" };
+    var s = JSON.parse(txt);
+    if (!s || !s.token || !s.imagePath) return { ok: false, error: "没有待批注的会话" };
+    var bin = await Tools.Files.readBinary(s.imagePath);
+    var b64 = bin && (bin.contentBase64 || (bin.data && bin.data.contentBase64));
+    if (!b64) return { ok: false, error: "读取图片失败" };
+    var lower = String(s.imagePath).toLowerCase();
+    var mime = lower.slice(-4) === ".png" ? "image/png" : lower.slice(-5) === ".webp" ? "image/webp" : lower.slice(-4) === ".gif" ? "image/gif" : "image/jpeg";
+    return {
+      ok: true,
+      token: s.token,
+      imageBase64: String(b64),
+      mime: mime,
+      note: s.note || "",
+      source: s.source || "image"
+    };
+  } catch (e) {
+    return { ok: false, error: "读取批注会话失败：" + String(e && e.message ? e.message : e) };
+  }
+}
+
+async function ipcLog(payload) {
+  try {
+    var p = getPluginConfigDir() + "/ui-log.json";
+    var arr = [];
+    try {
+      var old = await ipcReadText(p);
+      if (old) {
+        var parsed = JSON.parse(old);
+        if (Array.isArray(parsed)) arr = parsed;
+      }
+    } catch (e0) {}
+    arr.push({
+      kind: payload && payload.kind ? String(payload.kind) : "event",
+      data: payload && payload.data !== undefined && payload.data !== null ? String(payload.data).slice(0, 2000) : null,
+      error: payload && payload.error !== undefined && payload.error !== null ? String(payload.error).slice(0, 2000) : null,
+      at: Date.now()
+    });
+    if (arr.length > 60) arr = arr.slice(arr.length - 60);
+    var text = JSON.stringify(arr);
+    try { await Tools.Files.deleteFile(p, false); } catch (e1) {}
+    await Tools.Files.create(p, text);
+    return { ok: true, count: arr.length };
+  } catch (e) {
+    return { ok: false };
+  }
+}
+
+// 模块加载时立即注册内部通道（与 registerToolPkg 的调用时机解耦）。
+try {
+  ToolPkg.ipc.on("annotate.get_session", ipcGetSession);
+  ToolPkg.ipc.on("annotate.log", ipcLog);
+} catch (eIpcTop) {}
+
 function registerToolPkg() {
   ToolPkg.registerUiRoute({
     id: "annotator",
