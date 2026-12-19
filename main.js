@@ -86,8 +86,13 @@ async function ipcReadText(p) {
   return r;
 }
 
-async function ipcGetSession() {
+async function ipcGetSession(payload, meta) {
   try {
+    // 只有批注界面路由的 UI 上下文可以读取待批注底图；其它调用方（含工具沙箱）一律拒绝。
+    var caller = meta && meta.callerContextKey ? String(meta.callerContextKey) : "";
+    if (!caller || !/annotator/i.test(caller)) {
+      return { ok: false, error: "拒绝访问批注会话：调用方不是批注界面", _caller: caller, _meta: meta || null };
+    }
     var txt = await ipcReadText(ipcSessionPath());
     if (!txt) return { ok: false, error: "没有待批注的会话" };
     var s = JSON.parse(txt);
@@ -103,7 +108,8 @@ async function ipcGetSession() {
       imageBase64: String(b64),
       mime: mime,
       note: s.note || "",
-      source: s.source || "image"
+      source: s.source || "image",
+      _caller: caller
     };
   } catch (e) {
     return { ok: false, error: "读取批注会话失败：" + String(e && e.message ? e.message : e) };
@@ -137,10 +143,53 @@ async function ipcLog(payload) {
   }
 }
 
+// 批注会话的单例闸门：在 main（单线程）里按 token 原子地抢占/释放，杜绝并行覆盖。
+let sessionLockToken = null;
+let sessionLockAt = 0;
+let sessionLockTimeoutMs = 0;
+
+function ipcSessionLock(payload) {
+  var action = String((payload && payload.action) || "");
+  var token = String((payload && payload.token) || "");
+  var now = Date.now();
+  if (action === "acquire") {
+    if (!token) return { ok: false, error: "缺少会话标识" };
+    if (sessionLockToken && sessionLockToken !== token) {
+      var age = now - sessionLockAt;
+      if (age < 0 || age < sessionLockTimeoutMs + 5000) {
+        return { ok: false, busy: true, error: "已有批注正在进行中，请先完成或取消后再试" };
+      }
+    }
+    sessionLockToken = token;
+    sessionLockAt = now;
+    sessionLockTimeoutMs = Math.max(5000, Math.min(600000, Number(payload && payload.timeoutMs) || 180000));
+    return { ok: true, acquired: true };
+  }
+  if (action === "release") {
+    if (sessionLockToken === token) {
+      sessionLockToken = null;
+      sessionLockAt = 0;
+      sessionLockTimeoutMs = 0;
+      return { ok: true, released: true };
+    }
+    return { ok: true, released: false, error: "会话标识不匹配，未释放他人会话" };
+  }
+  if (action === "probe") {
+    var held = false;
+    if (sessionLockToken) {
+      var age2 = now - sessionLockAt;
+      held = age2 < 0 || age2 < sessionLockTimeoutMs + 5000;
+    }
+    return { ok: true, busy: held };
+  }
+  return { ok: false, error: "未知操作" };
+}
+
 // 模块加载时立即注册内部通道（与 registerToolPkg 的调用时机解耦）。
 try {
   ToolPkg.ipc.on("annotate.get_session", ipcGetSession);
   ToolPkg.ipc.on("annotate.log", ipcLog);
+  ToolPkg.ipc.on("annotate.session_lock", ipcSessionLock);
 } catch (eIpcTop) {}
 
 function registerToolPkg() {
