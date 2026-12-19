@@ -260,16 +260,25 @@ function Annotator(ctx) {
 
   function log(kind, data, error) {
     try {
-      ctx.callTool("annotate:log_event", {
-        kind: kind,
-        data: data !== undefined && data !== null ? String(data).slice(0, 2000) : null,
-        error: error !== undefined && error !== null ? String(error).slice(0, 2000) : null
-      });
+      if (ToolPkg && ToolPkg.ipc && ToolPkg.ipc.call) {
+        ToolPkg.ipc.call("annotate.log", {
+          kind: kind,
+          data: data !== undefined && data !== null ? String(data).slice(0, 2000) : null,
+          error: error !== undefined && error !== null ? String(error).slice(0, 2000) : null
+        }).catch(function () {});
+      }
     } catch (e) {}
   }
 
+  function pullSession() {
+    if (ToolPkg && ToolPkg.ipc && ToolPkg.ipc.call) {
+      return ToolPkg.ipc.call("annotate.get_session", {});
+    }
+    return Promise.reject(new Error("当前运行时不支持插件内部会话通道"));
+  }
+
   function initialize() {
-    ctx.callTool("annotate:get_current_session", {}).then(function (res) {
+    pullSession().then(function (res) {
       var s = res;
       if (typeof s === "string") { try { s = JSON.parse(s); } catch (e) { s = null; } }
       if (!s || !s.ok || !s.imageBase64) {
