@@ -13,11 +13,12 @@ const BALL_DEFAULT_Y = 420;
 // 本次运行时是否已有可用的悬浮球窗口；运行时重建后归零，由看门狗补建。
 let ballReady = false;
 let ballGaveUp = false;
+// 插件每次（重）加载都强制重建一次悬浮球：
+// 宿主重载插件后，旧运行时留下的窗口可能仍在窗口列表里但已不再渲染（看着像“球没了”）。
+let ballNeedsRebuild = true;
 
-async function ensureBall() {
-  var fw = ToolPkg.ui.floatingWindows;
-  try { await fw.close(BALL_ID); } catch (e0) {}
-  var content = {
+function ballContent() {
+  return {
     route: BALL_ROUTE,
     fill: false,
     state: {},
@@ -32,11 +33,29 @@ async function ensureBall() {
       clickThrough: false
     }
   };
+}
+
+async function findBall() {
+  try {
+    var list = await ToolPkg.ui.floatingWindows.list();
+    if (!Array.isArray(list)) return null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].id) === BALL_ID) return list[i];
+    }
+  } catch (e) {}
+  return null;
+}
+
+async function ensureBall() {
+  var fw = ToolPkg.ui.floatingWindows;
+  try { await fw.close(BALL_ID); } catch (e0) {}
+  var content = ballContent();
   try {
     var res = await fw.set(BALL_ID, content);
     if (res === "shown") {
       ballReady = true;
       ballGaveUp = false;
+      ballNeedsRebuild = false;
       return;
     }
     if (res === "permission_required" && !ballGaveUp) {
@@ -44,7 +63,7 @@ async function ensureBall() {
       try { await fw.requestPermission(); } catch (e1) {}
       try {
         var res2 = await fw.set(BALL_ID, content);
-        if (res2 === "shown") ballReady = true;
+        if (res2 === "shown") { ballReady = true; ballNeedsRebuild = false; }
       } catch (e2) {}
       return;
     }
@@ -63,6 +82,7 @@ function closeBall() {
 function onBallCreate() {
   ballReady = false;
   ballGaveUp = false;
+  ballNeedsRebuild = true;
   ensureBall();
 }
 
@@ -70,9 +90,39 @@ function onBallTerminate() {
   closeBall();
 }
 
-function onBallWatch() {
-  if (ballReady || ballGaveUp) return;
-  return ensureBall();
+// 看门狗不信任缓存的 ballReady 标志：每次都向宿主查询实际窗口列表。
+// - 有窗口且 visible：正常；
+// - 有窗口但被隐藏：若当前没有进行中的批注会话（批注/截屏流程会主动隐藏它），则恢复显示；
+// - 窗口已不存在（被系统/宿主收走、插件重载后旧会话失效）：重建。
+async function onBallWatch() {
+  var fw = ToolPkg.ui.floatingWindows;
+  try {
+    if (ballGaveUp) return;
+    if (ballNeedsRebuild) {
+      await ensureBall();
+      return;
+    }
+    var info = await findBall();
+    if (info) {
+      ballGaveUp = false;
+      if (info.visible) { ballReady = true; return; }
+      var busy = false;
+      try {
+        var st = ipcSessionLock({ action: "probe" });
+        busy = !!(st && st.busy);
+      } catch (e) {}
+      if (busy) return;
+      try {
+        await fw.show(BALL_ID);
+        ballReady = true;
+      } catch (eShow) {
+        await ensureBall();
+      }
+      return;
+    }
+    ballReady = false;
+    await ensureBall();
+  } catch (e) {}
 }
 
 // —— 批注界面内部数据通道（仅插件内 JS 的 IPC，不注册为模型可调用的工具）——
@@ -185,11 +235,28 @@ function ipcSessionLock(payload) {
   return { ok: false, error: "未知操作" };
 }
 
+// 让工具侧（或宿主）能主动重建悬浮球：悬浮球被收走、或宿主插件重载后旧窗口失效时用来恢复。
+async function ipcBallReset() {
+  try {
+    var before = await findBall();
+    await ensureBall();
+    var after = await findBall();
+    return {
+      ok: !!(after && after.visible),
+      before: before ? { visible: !!before.visible } : null,
+      after: after ? { visible: !!after.visible } : null
+    };
+  } catch (e) {
+    return { ok: false, error: String(e && e.message ? e.message : e) };
+  }
+}
+
 // 模块加载时立即注册内部通道（与 registerToolPkg 的调用时机解耦）。
 try {
   ToolPkg.ipc.on("annotate.get_session", ipcGetSession);
   ToolPkg.ipc.on("annotate.log", ipcLog);
   ToolPkg.ipc.on("annotate.session_lock", ipcSessionLock);
+  ToolPkg.ipc.on("annotate.ball_reset", ipcBallReset);
 } catch (eIpcTop) {}
 
 function registerToolPkg() {
