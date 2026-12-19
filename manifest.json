@@ -2,7 +2,7 @@
   "schema_version": 1,
   "api_version": "2.0.1",
   "toolpkg_id": "com.operit.screen_annotate",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "author": ["Operit"],
   "main": "main.js",
   "display_name": {
@@ -10,8 +10,8 @@
     "en": "Screen Annotate"
   },
   "description": {
-    "zh": "常驻悬浮球：点一下截屏并在全屏层圈画批注，完成后带标注图片和说明自动放进 Operit2 聊天输入框。",
-    "en": "Floating ball: tap to capture and annotate the screen, then drop the annotated image and note into the Operit2 chat composer."
+    "zh": "常驻悬浮球：点一下截屏并在全屏层圈画批注，完成后通过宿主 Chat API 把带标注图片与说明直接发送到当前对话并校验回执。",
+    "en": "Floating ball: tap to capture and annotate the screen, then send the annotated image and note straight to the current chat via the host Chat API with receipt verification."
   },
   "subpackages": [
     {
@@ -23,8 +23,8 @@
         "en": "Screen Annotate Tools"
       },
       "description": {
-        "zh": "常驻悬浮球截屏批注，完成后把带标注图片与说明放进 Operit2 输入框。",
-        "en": "Floating ball screen annotation that drops the annotated image and note into the Operit2 composer."
+        "zh": "常驻悬浮球截屏批注，完成后经宿主 Chat API 把标注图与说明发送到当前对话并校验结果。",
+        "en": "Floating ball screen annotation; after completing, send the annotated image and note to the current chat via the host Chat API and verify the receipt."
       }
     }
   ]
