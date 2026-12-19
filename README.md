@@ -14,7 +14,7 @@
 
 ## 安装
 
-1. 从本仓库的 [Releases](../../releases) 页面下载 `com.operit.screen_annotate-0.4.0.toolpkg`（或自行从源码打包），在 Operit2 中打开 `包管理 → 插件 → 导入` 并选择该文件。
+1. 从本仓库的 [Releases](../../releases) 页面下载 `com.operit.screen_annotate-0.4.1.toolpkg`（或自行从源码打包），在 Operit2 中打开 `包管理 → 插件 → 导入` 并选择该文件。
 
    > .toolpkg 本质上是源码目录的 zip 包。
 2. 确认插件已启用。
@@ -49,8 +49,8 @@
 - 全屏批注层是 Compose DSL 路由 + WebView（Canvas 绘制，导出原分辨率 JPEG，经自定义 URL 回传保存）。
 - 完成后的“自动选中 Operit2”不是写死坐标，也不靠模糊文本匹配：先确认前台是系统分享选择器（`com.android.intentresolver` 等解析器 Activity），只接受规范化后完全等于 `Operit2` 的条目并点击其可点击行中心；点击后用 `packageName === app.operit` 确认真正进入 Operit2。不在选择器里时绝不会点任何东西。
 - 投递成功必须同时满足：已调起分享 → 识别到分享选择器 → 确认进入 Operit2 → 输入框上方按本次文件名找到附件缩略图 → 说明文字回读校验通过。说明文字写入前先读原草稿，有内容时按「原草稿 + 换行 + 说明」追加。
-- 批注会话是单例：`runAnnotator` 启动前检查未过期会话，已存在时直接返回 `busy`，不覆盖、不关闭他人窗口；清理会话/窗口、取消批注都校验会话 token。
-- 待批注底图不再通过工具暴露：批注界面通过插件内部 `ToolPkg.ipc`（`annotate.get_session` / `annotate.log`）向 `main` 读取会话，模型工具清单里没有读取未确认原图的入口。
+- **先到先得 + 原子抢占**：悬浮球和 AI 工具（`annotate_image` / `annotate_screen` / `ball_quick`）共用同一个入口闸门；批注进行中再次触发会直接返回 `busy`，不会隐藏悬浮球、不会截屏、也不会覆盖或关闭正在进行的那场批注；取消、清理会话和关窗口都按会话 token 校验。
+- **底图读取只给批注界面**：只接受来自批注界面路由上下文的 IPC 调用，其它调用方（含工具沙箱）一律拒绝，模型工具清单里没有读取未确认原图的入口。
 - 目前 ToolPkg 公开接口不能构造并发送指定应用的 `ACTION_SEND` Intent，因此仍会短暂出现系统分享面板；没有可用的直接写入输入框附件的公开 API。
 - 悬浮球位置目前不跨重启持久化；在分享面板中未找到 Operit2 时会保留面板由用户手动选择。
 
@@ -77,7 +77,7 @@ com.operit.screen_annotate/
 
 ```sh
 cd com.operit.screen_annotate
-zip -r ../dist/com.operit.screen_annotate-0.4.0.toolpkg manifest.json main.js packages ui
+zip -r ../dist/com.operit.screen_annotate-0.4.1.toolpkg manifest.json main.js packages ui
 ```
 
 然后在 Operit2 中 `包管理 → 插件 → 导入` 该 `.toolpkg` 文件。
