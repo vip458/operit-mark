@@ -408,7 +408,7 @@ async function runAnnotator(opts) {
 // ———————————— 通过宿主 Chat API 投递 ————————————
 
 async function resolveCurrentChatId(preferred) {
-  if (preferred) return String(preferred);
+  if (preferred) return { ok: true, chatId: String(preferred) };
   var list = null;
   try { list = await Tools.Chat.listChats({ limit: 50 }); } catch (e) { return { ok: false, error: "读取对话列表失败：" + errText(e) }; }
   if (!list) return { ok: false, error: "宿主未返回对话列表" };
