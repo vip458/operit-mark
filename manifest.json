@@ -2,7 +2,7 @@
   "schema_version": 1,
   "api_version": "2.0.1",
   "toolpkg_id": "com.operit.screen_annotate",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "author": ["Operit"],
   "main": "main.js",
   "display_name": {
@@ -10,8 +10,8 @@
     "en": "Screen Annotate"
   },
   "description": {
-    "zh": "常驻悬浮球：点一下截屏并在全屏层圈画批注，完成后通过宿主 Chat API 把带标注图片与说明直接发送到当前对话并校验回执。",
-    "en": "Floating ball: tap to capture and annotate the screen, then send the annotated image and note straight to the current chat via the host Chat API with receipt verification."
+    "zh": "常驻悬浮球：点一下截屏并圈画批注；点「完成」会立即把带标注图片与说明作为消息发送到当前对话（默认触发 AI 回复；不会先填进输入框供预览，也不自动确认后再发）。",
+    "en": "Floating ball: tap to capture and annotate the screen. Tapping Done immediately sends the annotated image and note as a message to the current chat (triggers an AI reply by default; it is not placed in the input box for preview first)."
   },
   "subpackages": [
     {
@@ -23,8 +23,8 @@
         "en": "Screen Annotate Tools"
       },
       "description": {
-        "zh": "常驻悬浮球截屏批注，完成后经宿主 Chat API 把标注图与说明发送到当前对话并校验结果。",
-        "en": "Floating ball screen annotation; after completing, send the annotated image and note to the current chat via the host Chat API and verify the receipt."
+        "zh": "常驻悬浮球截屏批注；点「完成」即把标注图与说明发送到当前对话（默认触发 AI 回复，可用 turn=record 只记录不触发），并通过宿主回执校验。",
+        "en": "Floating ball screen annotation. Done immediately sends the annotated image and note to the current chat (triggers an AI reply by default; turn=record only records it), verified by the host receipt."
       }
     }
   ]
