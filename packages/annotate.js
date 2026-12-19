@@ -34,11 +34,6 @@ METADATA
       ]
     },
     {
-      "name": "get_current_session",
-      "description": "读取当前批注会话（供批注界面加载底图，内部使用）。",
-      "parameters": []
-    },
-    {
       "name": "submit_annotation",
       "description": "保存批注界面导出的带标注图片并登记结果（供批注界面调用）。",
       "parameters": [
@@ -55,15 +50,6 @@ METADATA
       "description": "取消当前批注会话（供批注界面取消按钮调用）。",
       "parameters": [
         { "name": "token", "description": "会话 token", "type": "string", "required": false }
-      ]
-    },
-    {
-      "name": "log_event",
-      "description": "记录批注界面内部事件，用于排查问题（内部工具）。",
-      "parameters": [
-        { "name": "kind", "description": "事件类型", "type": "string", "required": true },
-        { "name": "data", "description": "附加数据", "type": "string", "required": false },
-        { "name": "error", "description": "错误信息", "type": "string", "required": false }
       ]
     },
     {
@@ -105,14 +91,6 @@ function normalizeVfs(p) {
   if (s.indexOf("/storage/emulated/0/") === 0) return "/virtual/android/sdcard/" + s.slice("/storage/emulated/0/".length);
   if (s.indexOf("/sdcard/") === 0) return "/virtual/android/sdcard/" + s.slice("/sdcard/".length);
   return s;
-}
-
-function mimeFromPath(p) {
-  var s = String(p || "").toLowerCase();
-  if (s.slice(-4) === ".png") return "image/png";
-  if (s.slice(-5) === ".webp") return "image/webp";
-  if (s.slice(-4) === ".gif") return "image/gif";
-  return "image/jpeg";
 }
 
 async function fileExists(p) {
@@ -164,44 +142,6 @@ function parseShotPath(r) {
   return null;
 }
 
-async function log_event(args) {
-  var p = configDir() + "/ui-log.json";
-  var arr = [];
-  try {
-    var old = await readJson(p);
-    if (Array.isArray(old)) arr = old;
-  } catch (e0) {}
-  arr.push({
-    kind: args && args.kind ? String(args.kind) : "event",
-    data: args && args.data !== undefined && args.data !== null ? String(args.data).slice(0, 2000) : null,
-    error: args && args.error !== undefined && args.error !== null ? String(args.error).slice(0, 2000) : null,
-    at: Date.now()
-  });
-  if (arr.length > 60) arr = arr.slice(arr.length - 60);
-  try { await writeJson(p, arr); } catch (e) {}
-  return { ok: true, count: arr.length };
-}
-
-async function get_current_session() {
-  var s = await readJson(sessionPath());
-  if (!s || !s.token || !s.imagePath) return { ok: false, error: "没有待批注的会话" };
-  try {
-    var bin = await Tools.Files.readBinary(s.imagePath);
-    var b64 = bin && (bin.contentBase64 || (bin.data && bin.data.contentBase64));
-    if (!b64) return { ok: false, error: "读取图片失败" };
-    return {
-      ok: true,
-      token: s.token,
-      imageBase64: String(b64),
-      mime: mimeFromPath(s.imagePath),
-      note: s.note || "",
-      source: s.source || "image"
-    };
-  } catch (e) {
-    return { ok: false, error: "读取图片失败：" + String(e && e.message ? e.message : e) };
-  }
-}
-
 async function submit_annotation(args) {
   var s = await readJson(sessionPath());
   if (!s || !s.token) return { ok: false, error: "会话不存在" };
@@ -245,9 +185,27 @@ async function submit_annotation(args) {
   }
 }
 
+function sessionTimeoutMs(s) {
+  var t = Number(s && s.timeoutMs);
+  if (!t || t < 5000) t = 180000;
+  return Math.min(600000, Math.max(5000, t));
+}
+
+// 会话是否仍在有效期内（有效期 = 该会话的等待超时 + 5 秒宽限）。
+function sessionIsActive(s) {
+  if (!s || !s.token) return false;
+  var age = Date.now() - Number(s.createdAt || 0);
+  if (age < 0) return true;
+  return age < sessionTimeoutMs(s) + 5000;
+}
+
 async function cancel_annotation(args) {
   var s = await readJson(sessionPath());
-  if (!s || !s.token) return { ok: true, cancelled: true };
+  if (!s || !s.token) return { ok: true, cancelled: true, stale: true };
+  var tok = args && args.token !== undefined && args.token !== null ? String(args.token) : "";
+  if (!tok || tok !== String(s.token)) {
+    return { ok: false, error: "会话 token 不匹配，已忽略取消请求" };
+  }
   try {
     await writeJson(resultPath(s.token), { ok: false, cancelled: true, error: "用户取消批注", at: Date.now() });
   } catch (e) {}
@@ -258,6 +216,11 @@ async function cancel_annotation(args) {
 async function runAnnotator(opts) {
   var fw = ToolPkg.ui.floatingWindows;
   var timeoutMs = Math.max(5000, Math.min(600000, Number(opts.timeoutMs) || 180000));
+  // 单例会话：已有未过期会话（悬浮球或 AI 工具启动的）时直接拒绝，不覆盖也不关闭它的窗口。
+  var existing = await readJson(sessionPath());
+  if (existing && existing.token && sessionIsActive(existing)) {
+    return { ok: false, busy: true, error: "已有批注正在进行中，请先完成或取消后再试" };
+  }
   var token = makeToken();
   var session = {
     token: token,
@@ -267,9 +230,10 @@ async function runAnnotator(opts) {
     timeoutMs: timeoutMs,
     createdAt: Date.now()
   };
-  try { await fw.close(WINDOW_ID); } catch (e0) {}
   await writeJson(sessionPath(), session);
   await deleteQuiet(resultPath(token));
+  // 此时没有活跃会话，残留的旧批注窗口可以安全关闭（首次创建会失败，忽略即可）。
+  try { await fw.close(WINDOW_ID); } catch (e0) {}
   var opened = null;
   var openError = null;
   try {
@@ -297,11 +261,16 @@ async function runAnnotator(opts) {
     }
     await Tools.System.sleep(250);
   }
-  try { await fw.close(WINDOW_ID); } catch (e2) {}
-  await deleteQuiet(sessionPath());
+  // 清理只作用于本次会话：若会话文件已被其它会话接管，则不关闭窗口、不删别人的会话。
+  var cur = await readJson(sessionPath());
+  var ownedByUs = !cur || String(cur.token) === String(token);
+  if (ownedByUs) {
+    try { await fw.close(WINDOW_ID); } catch (e2) {}
+    await deleteQuiet(sessionPath());
+  }
   await deleteQuiet(rp);
   if (!result) {
-    return { ok: false, error: "等待批注超时（" + timeoutMs + "ms）", timeout: true, opened: opened };
+    return { ok: false, error: "等待批注超时（" + timeoutMs + "ms）", timeout: true, elapsedMs: Date.now() - started };
   }
   if (result.cancelled) {
     return { ok: false, cancelled: true, error: "用户取消了批注" };
@@ -427,10 +396,8 @@ async function recent_annotations(args) {
 exports.annotate_image = annotate_image;
 exports.annotate_screen = annotate_screen;
 exports.recent_annotations = recent_annotations;
-exports.get_current_session = get_current_session;
 exports.submit_annotation = submit_annotation;
 exports.cancel_annotation = cancel_annotation;
-exports.log_event = log_event;
 exports.ball_quick = ball_quick;
 
 function parseBounds(raw) {
@@ -472,110 +439,277 @@ function pageNodes(page) {
   return [];
 }
 
-function findOperitTarget(page) {
-  var fallback = null;
-  function walk(n, clickableAncestor, depth) {
-    if (!n || depth > 60) return false;
-    var text = String(n.text || "");
-    var all = (text + " " + String(n.contentDesc || "")).toLowerCase();
-    if (all.indexOf("operit") >= 0) {
-      var c = boundsCenter(clickableAncestor) || boundsCenter(n);
+function errText(e) {
+  return String(e && e.message ? e.message : e);
+}
+
+function normLabel(s) {
+  return String(s === undefined || s === null ? "" : s).replace(/[\s\u00a0\u3000]+/g, "").toLowerCase();
+}
+
+function describePage(page) {
+  return String((page && page.packageName) || "") + "/" + String((page && page.activityName) || "");
+}
+
+async function getPageSafe() {
+  try {
+    return await Tools.UI.getPageInfo();
+  } catch (e) {
+    return null;
+  }
+}
+
+// 仅当当前前台是系统分享选择器（解析器/选择器 Activity，且不是 Operit 自身）时才允许点选接收方。
+function isShareChooser(page) {
+  if (!page) return false;
+  var pkg = String(page.packageName || "");
+  var act = String(page.activityName || "");
+  if (pkg === "app.operit") return false;
+  if (pkg.toLowerCase().indexOf("intentresolver") >= 0) return true;
+  if (pkg.toLowerCase().indexOf("android") >= 0 && /chooser|resolver/i.test(act)) return true;
+  if (/chooser|resolver/i.test(act)) return true;
+  return false;
+}
+
+// 只接受规范化后完全等于 "Operit2" 的条目文本/描述，不再用模糊包含匹配。
+function findOperitExact(page) {
+  var hit = null;
+  function walk(n, clickableAnc, depth) {
+    if (!n || depth > 80 || hit) return;
+    var t = normLabel(n.text);
+    var d = normLabel(n.contentDesc);
+    if (t === "operit2" || d === "operit2") {
+      var c = boundsCenter(clickableAnc) || boundsCenter(n);
       if (c) {
-        if (text.toLowerCase().indexOf("operit") >= 0) {
-          fallback = c;
-          return true;
-        }
-        if (!fallback) fallback = c;
+        hit = {
+          x: c.x,
+          y: c.y,
+          label: String(n.text || n.contentDesc || "").trim(),
+          row: clickableAnc ? String(clickableAnc.bounds || "") : String(n.bounds || "")
+        };
+        return;
       }
     }
-    var next = n.isClickable ? n : clickableAncestor;
+    var next = n.isClickable ? n : clickableAnc;
     var kids = n.children || [];
-    for (var i = 0; i < kids.length; i++) {
-      if (walk(kids[i], next, depth + 1)) return true;
-    }
-    return false;
+    for (var i = 0; i < kids.length; i++) walk(kids[i], next, depth + 1);
   }
   var roots = pageNodes(page);
-  for (var i = 0; i < roots.length; i++) {
-    if (walk(roots[i], null, 0)) break;
+  for (var i = 0; i < roots.length; i++) walk(roots[i], null, 0);
+  return hit;
+}
+
+// 在 Operit2 输入区里找可编辑输入框（取位置最靠下、尺寸合理的一个）。
+function findComposerEdit(page) {
+  var best = null;
+  function walk(n, depth) {
+    if (!n || depth > 90) return;
+    var cls = String(n.className || "");
+    var props = n.properties || {};
+    var editable = props.editable === true || props.isEditable === true || props.Editable === true;
+    var isEdit = cls.indexOf("EditText") >= 0 || editable;
+    if (isEdit) {
+      var b = parseBounds(n.bounds);
+      if (b && (b.r - b.l) > 40 && (b.b - b.t) > 20) {
+        if (!best || b.b > best.bounds.b) {
+          best = {
+            bounds: b,
+            x: Math.round((b.l + b.r) / 2),
+            y: Math.round((b.t + b.b) / 2),
+            text: String(n.text || ""),
+            cls: cls
+          };
+        }
+      }
+    }
+    var kids = n.children || [];
+    for (var i = 0; i < kids.length; i++) walk(kids[i], depth + 1);
   }
-  return fallback;
+  var roots = pageNodes(page);
+  for (var i = 0; i < roots.length; i++) walk(roots[i], 0);
+  return best;
+}
+
+// 检查输入框上方（草稿附件区）是否出现本次投递的图片附件缩略图（按文件名精确核对，避免误判）。
+function analyzeAttachment(page, baseName) {
+  var res = { verified: false, signals: 0, nameMatched: false, expected: baseName || "", hints: [] };
+  if (!page) return res;
+  var ed = findComposerEdit(page);
+  if (!ed) return res;
+  var zoneTop = ed.bounds.t - 640;
+  var zoneBottom = ed.bounds.t - 8;
+  var want = String(baseName || "").toLowerCase();
+  function walk(n, depth) {
+    if (!n || depth > 90) return;
+    var b = parseBounds(n.bounds);
+    if (b) {
+      var w = b.r - b.l;
+      var h = b.b - b.t;
+      if (w >= 48 && h >= 48 && w <= 520 && h <= 520 && b.b <= zoneBottom && b.t >= zoneTop) {
+        var cls = String(n.className || "");
+        var rid = String(n.resourceId || "").toLowerCase();
+        var cd = String(n.contentDesc || "");
+        var tx = String(n.text || "");
+        var isImg = /imageview/i.test(cls) || (n.properties && String(n.properties.role || "").toLowerCase() === "image");
+        var hint = /attach|thumbnail|缩略|附件|移除|remove/i.test(rid + " " + cd + " " + cls);
+        if (isImg || hint) {
+          res.signals++;
+          if (want && ((cd.toLowerCase().indexOf(want) >= 0) || (tx.toLowerCase().indexOf(want) >= 0))) res.nameMatched = true;
+          if (res.hints.length < 6) res.hints.push({ cls: cls.slice(0, 40), rid: rid.slice(0, 40), cd: cd.slice(0, 40), bounds: String(n.bounds || "") });
+        }
+      }
+    }
+    var kids = n.children || [];
+    for (var i = 0; i < kids.length; i++) walk(kids[i], depth + 1);
+  }
+  var roots = pageNodes(page);
+  for (var i = 0; i < roots.length; i++) walk(roots[i], 0);
+  res.verified = want ? res.nameMatched : res.signals > 0;
+  return res;
+}
+
+async function waitForApp(pkg, timeoutMs) {
+  var started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    var p = await getPageSafe();
+    if (p && String(p.packageName || "") === pkg) return true;
+    await Tools.System.sleep(200);
+  }
+  return false;
+}
+
+async function waitNoteText(note, timeoutMs) {
+  var started = Date.now();
+  var last = null;
+  while (Date.now() - started < timeoutMs) {
+    var p = await getPageSafe();
+    if (p) {
+      last = p;
+      var ed = findComposerEdit(p);
+      if (ed && String(ed.text || "").indexOf(note) >= 0) return { page: p, edit: ed, matched: true };
+    }
+    await Tools.System.sleep(200);
+  }
+  var edLast = last ? findComposerEdit(last) : null;
+  return { page: last, edit: edLast, matched: false };
 }
 
 async function deliverToComposer(savedPath, note) {
-  var out = { shared: false, picked: false, appInFront: false, noteFilled: false, errors: [], tries: [] };
+  var baseName = String(savedPath || "").split("/").pop();
+  var out = {
+    ok: false,
+    shared: false,
+    chooserVerified: false,
+    picked: false,
+    pickedVerified: false,
+    appInFront: false,
+    attachment: { verified: false, signals: 0, nameMatched: false, expected: baseName, hints: [] },
+    note: { requested: !!note, preservedDraft: false, filled: false, verified: false },
+    errors: [],
+    traces: []
+  };
   try {
     out.share = await Tools.Files.share(savedPath, "屏幕批注");
     out.shared = true;
   } catch (e0) {
-    out.errors.push("share:" + String(e0 && e0.message ? e0.message : e0));
+    out.errors.push("share:" + errText(e0));
     return out;
   }
   await Tools.System.sleep(220);
   var startedAt = Date.now();
-  var attempts = 16;
+  var pickTries = 0;
   var swiped = false;
-  for (var i = 0; i < attempts && !out.appInFront && Date.now() - startedAt < 7000; i++) {
-    var page = null;
-    try {
-      page = await Tools.UI.getPageInfo();
-    } catch (e1) {
-      out.errors.push("page:" + String(e1 && e1.message ? e1.message : e1));
-      await Tools.System.sleep(200);
-      continue;
-    }
-    var pkg = page && page.packageName ? String(page.packageName) : "";
-    if (out.tries.length < 20) out.tries.push(pkg || "?");
-    if (pkg === "app.operit") {
-      out.appInFront = true;
-      break;
-    }
-    var target = findOperitTarget(page);
-    if (target) {
-      out.target = target;
-      try {
-        await Tools.UI.tap(target.x, target.y);
-        out.picked = true;
-        out.pickedBy = "tap";
-      } catch (e2) {
-        out.errors.push("tap:" + String(e2 && e2.message ? e2.message : e2));
-        try {
-          await Tools.UI.clickElement({ text: "Operit2", partialMatch: true });
-          out.picked = true;
-          out.pickedBy = "clickElement";
-        } catch (e3) {
-          out.errors.push("click:" + String(e3 && e3.message ? e3.message : e3));
+  var offTargetSince = 0;
+  while (Date.now() - startedAt < 9000 && !out.appInFront) {
+    var page = await getPageSafe();
+    if (!page) { await Tools.System.sleep(200); continue; }
+    if (out.traces.length < 24) out.traces.push(describePage(page));
+    var pkg = String(page.packageName || "");
+    if (pkg === "app.operit") { out.appInFront = true; break; }
+    if (isShareChooser(page)) {
+      out.chooserVerified = true;
+      offTargetSince = 0;
+      if (pickTries < 2) {
+        var cand = findOperitExact(page);
+        if (cand) {
+          pickTries++;
+          out.target = { x: cand.x, y: cand.y, label: cand.label, row: cand.row, page: describePage(page) };
+          try {
+            await Tools.UI.tap(cand.x, cand.y);
+            out.picked = true;
+          } catch (e2) {
+            out.errors.push("tap:" + errText(e2));
+          }
+          if (await waitForApp("app.operit", 2800)) {
+            out.pickedVerified = true;
+            out.appInFront = true;
+            break;
+          }
+          out.errors.push("pick_not_verified");
+          await Tools.System.sleep(250);
+          continue;
         }
       }
-      await Tools.System.sleep(550);
+      if (!swiped && Date.now() - startedAt > 1500) {
+        swiped = true;
+        try { await Tools.UI.swipe(600, 2250, 600, 1500, 280); } catch (e4) {}
+        await Tools.System.sleep(250);
+      }
+      await Tools.System.sleep(180);
       continue;
     }
-    if (!swiped && i >= 6) {
-      swiped = true;
-      try { await Tools.UI.swipe(600, 2250, 600, 1500, 280); } catch (e4) {}
-      await Tools.System.sleep(250);
+    // 既不是系统分享选择器也不是 Operit2：不再盲点任何条目，持续一段时间后判失败。
+    if (!offTargetSince) offTargetSince = Date.now();
+    if (Date.now() - offTargetSince > 1500) {
+      out.errors.push("unexpected_foreground:" + describePage(page));
+      break;
     }
-    await Tools.System.sleep(i < 8 ? 180 : 320);
+    await Tools.System.sleep(200);
   }
-  if (!out.appInFront) {
-    try {
-      var p2 = await Tools.UI.getPageInfo();
-      if (p2 && String(p2.packageName || "") === "app.operit") out.appInFront = true;
-    } catch (e5) {}
-  }
-  if (out.appInFront && note) {
-    await Tools.System.sleep(400);
-    try {
-      await Tools.UI.clickElement({ className: "android.widget.EditText" });
-      await Tools.System.sleep(350);
-      out.setText = await Tools.UI.setText(note);
-      out.noteFilled = true;
-    } catch (e6) {
-      out.errors.push("note:" + String(e6 && e6.message ? e6.message : e6));
+  if (!out.chooserVerified && !out.appInFront) out.errors.push("chooser_not_detected");
+  if (out.appInFront) {
+    await Tools.System.sleep(520);
+    var page2 = await getPageSafe();
+    out.attachment = analyzeAttachment(page2, baseName);
+    if (note) {
+      var ed = findComposerEdit(page2);
+      if (!ed) {
+        out.errors.push("edit_text_not_found");
+      } else {
+        var orig = String(ed.text || "");
+        out.note.preservedDraft = orig.length > 0;
+        out.note.originalLength = orig.length;
+        var combined = orig ? (orig.replace(/\s+$/, "") + "\n" + note) : note;
+        try {
+          await Tools.UI.tap(ed.x, ed.y);
+          await Tools.System.sleep(320);
+          out.setTextResult = await Tools.UI.setText(combined);
+          var waited = await waitNoteText(note, 1800);
+          out.note.filled = true;
+          out.note.verified = !!waited.matched;
+          out.note.finalLength = waited.edit ? String(waited.edit.text || "").length : 0;
+          if (!out.note.verified) out.errors.push("note_not_verified");
+        } catch (e6) {
+          out.errors.push("note:" + errText(e6));
+        }
+      }
     }
   }
-  out.ok = out.shared && out.appInFront;
+  // 只有确认「选择器里点中了 Operit2 → 进入 Operit2 → 附件与说明都确认落进草稿」才算交付成功。
+  out.ok = !!(out.shared && out.chooserVerified && out.appInFront && out.attachment.verified && (!note || out.note.verified));
+  if (!out.ok && !out.errors.length) out.errors.push("delivery_unverified");
   return out;
+}
+
+function deliverySummary(d) {
+  if (!d) return "未投递";
+  if (d.ok) return "已放入 Operit2 输入框";
+  if (!d.shared) return "调起分享失败";
+  if (!d.chooserVerified) return "未检测到系统分享选择器";
+  if (!d.appInFront) return "未确认进入 Operit2";
+  if (!d.attachment.verified) return "未确认图片已进入输入框";
+  if (d.note && d.note.requested && !d.note.verified) return "说明文字未确认写入";
+  return "投递未通过校验";
 }
 
 async function ball_quick(args) {
@@ -600,8 +734,21 @@ async function ball_quick(args) {
   }
   var delivery = await deliverToComposer(result.savedPath, result.note || "");
   try { await fw.show(BALL_ID); } catch (e3) {}
+  if (!delivery.ok) {
+    var reason = deliverySummary(delivery);
+    try { await Tools.System.toast("屏幕批注：" + reason + "，请手动发送"); } catch (e4) {}
+    return {
+      ok: false,
+      delivered: false,
+      error: "截屏批注已保存，但未确认进入 Operit2 输入框：" + reason,
+      savedPath: result.savedPath,
+      note: result.note || "",
+      delivery: delivery
+    };
+  }
   return {
     ok: true,
+    delivered: true,
     savedPath: result.savedPath,
     note: result.note || "",
     delivery: delivery
