@@ -9,8 +9,14 @@ function escapeForScript(s) {
     .replace(/&/g, "\\u0026");
 }
 
-function buildHtml(dataUrl, note) {
+function buildHtml(dataUrl, note, autoSend) {
   var L = [];
+  var subText = autoSend
+    ? "圈出要点，点完成即发送到当前对话"
+    : "圈出要点，完成后保存（不发送到对话）";
+  var noteHint = autoSend
+    ? "补充说明（可选），会和标注图一起发送到当前对话"
+    : "补充说明（可选），会和标注图一起保存";
   L.push('<!doctype html>');
   L.push('<html><head><meta charset="utf-8">');
   L.push('<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">');
@@ -54,7 +60,7 @@ function buildHtml(dataUrl, note) {
   L.push('    </button>');
   L.push('    <div class="titlewrap">');
   L.push('      <div class="title">批注截图</div>');
-  L.push('      <div class="sub">圈出要点，点完成即发送到当前对话</div>');
+  L.push('      <div class="sub">' + subText + '</div>');
   L.push('    </div>');
   L.push('    <button class="done" id="done">完成</button>');
   L.push('  </header>');
@@ -63,7 +69,7 @@ function buildHtml(dataUrl, note) {
   L.push('    <div id="hint">自由圈画重点 · 可撤销或清空</div>');
   L.push('  </div>');
   L.push('  <footer>');
-  L.push('    <div class="note-card"><textarea id="note" maxlength="400" placeholder="补充说明（可选），会和标注图一起发送到当前对话"></textarea></div>');
+  L.push('    <div class="note-card"><textarea id="note" maxlength="400" placeholder="' + noteHint + '"></textarea></div>');
   L.push('    <div class="toolbar">');
   L.push('      <div class="tools">');
   L.push('        <button class="tool active" id="tool-pen" aria-label="画笔">');
@@ -289,7 +295,7 @@ function Annotator(ctx) {
       }
       PAGE.token = String(s.token || "");
       var dataUrl = "data:" + (s.mime || "image/png") + ";base64," + s.imageBase64;
-      PAGE.html = buildHtml(dataUrl, s.note || "");
+      PAGE.html = buildHtml(dataUrl, s.note || "", String(s.source || "") === "ball");
       log("session_loaded", JSON.stringify({ token: PAGE.token, htmlLen: PAGE.html.length, caller: s._caller || "" }), null);
       setReady(true);
     }).catch(function (e) {
