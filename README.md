@@ -15,12 +15,12 @@
   - `deliver_annotation(savedPath, note?, chatId?, turn?)`：把已保存的带标注图片与说明发送到当前/指定对话（可用来重试投递）；
   - `ball_quick(note?, timeoutMs?, turn?)`：悬浮球快捷流程（截屏 → 批注 → 发送 → 恢复悬浮球）；
   - `recent_annotations(limit?)`、`ball_reset`（重建悬浮球）。
-- **按入口显示文案**：批注层标题下方与说明框提示随入口变化——`ball_quick`（悬浮球）显示「点完成即发送到当前对话」；`annotate_image` / `annotate_screen` 只保存，显示「完成后保存（不发送到对话）」与「会和标注图一起保存」。
+- **按入口显示文案**：批注层标题下方与说明框提示随入口变化——`ball_quick`（悬浮球）显示「点完成即发送到当前对话」；`annotate_image` / `annotate_screen` 只保存，显示「完成后保存（不发送到对话）」与「图片保存到本机，说明随工具结果返回」。说明不会写入图片文件，日后直接查看保存的图片时无法从中找回说明；临时结果文件会被清理。
 - 批注界面内部通信（读取待批注底图、界面日志）走插件内部的 `ToolPkg.ipc` 通道，不注册为模型可调用的工具；同一时间只允许一场批注，重复启动会返回 busy。
 
 ## 安装
 
-1. 从本仓库的 [Releases](../../releases) 页面下载 `com.operit.screen_annotate-0.5.2.toolpkg`（或自行从源码打包），在 Operit2 中打开 `包管理 → 插件 → 导入` 并选择该文件。
+1. 从本仓库的 [Releases](../../releases) 页面下载 `com.operit.screen_annotate-0.5.3.toolpkg`（或自行从源码打包），在 Operit2 中打开 `包管理 → 插件 → 导入` 并选择该文件。
 
    > .toolpkg 本质上是源码目录的 zip 包。
 2. 确认插件已启用。
@@ -80,7 +80,7 @@ com.operit.screen_annotate/
 
 ```sh
 cd com.operit.screen_annotate
-zip -r ../dist/com.operit.screen_annotate-0.5.2.toolpkg manifest.json main.js packages ui
+zip -r ../dist/com.operit.screen_annotate-0.5.3.toolpkg manifest.json main.js packages ui
 ```
 
 然后在 Operit2 中 `包管理 → 插件 → 导入` 该 `.toolpkg` 文件。
