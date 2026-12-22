@@ -16,7 +16,7 @@ function buildHtml(dataUrl, note, autoSend) {
     : "圈出要点，完成后保存（不发送到对话）";
   var noteHint = autoSend
     ? "补充说明（可选），会和标注图一起发送到当前对话"
-    : "补充说明（可选），会和标注图一起保存";
+    : "图片保存到本机，说明随工具结果返回";
   L.push('<!doctype html>');
   L.push('<html><head><meta charset="utf-8">');
   L.push('<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">');
