@@ -48,7 +48,7 @@ function AnnotateHome(ctx) {
 
   function fmtTime(t) {
     if (!t) return "";
-    var d = new Date(t * 1000);
+    var d = new Date(t);
     var p = function (n) { return ("0" + n).slice(-2); };
     return (d.getMonth() + 1) + "月" + d.getDate() + "日 " + p(d.getHours()) + ":" + p(d.getMinutes());
   }
@@ -79,8 +79,9 @@ function AnnotateHome(ctx) {
     }),
     UI.Spacer({ height: 8 }),
     stepRow("01", "点屏幕上的悬浮球，自动截取当前屏幕"),
-    stepRow("02", "在全屏批注层里用画笔、矩形、箭头圈画重点，可填写说明"),
-    stepRow("03", "点「完成」立即把带标注图片和说明发送到当前对话（默认触发 AI 回复）")
+    stepRow("02", "用画笔、矩形、箭头圈画重点，可填写说明；点「排序」在图片中央放序号 ①，继续点 ②③…"),
+    stepRow("03", "点「继续截图」会收起批注层并亮出悬浮球，切到要截的界面再点悬浮球，新图追加后回到宫格；长按瓦片排序、点 × 移除"),
+    stepRow("04", "点「完成」后再点一次确认，整组带标注图片和说明发送到当前对话（默认触发 AI 回复）")
   ]));
 
   var recentBody = [
