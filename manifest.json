@@ -2,7 +2,7 @@
   "schema_version": 1,
   "api_version": "2.0.1",
   "toolpkg_id": "com.operit.screen_annotate",
-  "version": "0.5.3",
+  "version": "0.6.2",
   "author": ["Operit"],
   "main": "main.js",
   "display_name": {
@@ -10,8 +10,8 @@
     "en": "Screen Annotate"
   },
   "description": {
-    "zh": "常驻悬浮球：点一下截屏并圈画批注；点「完成」会立即把带标注图片与说明作为消息发送到当前对话（默认触发 AI 回复；不会先填进输入框供预览，也不自动确认后再发）。",
-    "en": "Floating ball: tap to capture and annotate the screen. Tapping Done immediately sends the annotated image and note as a message to the current chat (triggers an AI reply by default; it is not placed in the input box for preview first)."
+    "zh": "常驻悬浮球：点一下截屏并圈画批注，可继续截图多张（宫格管理：点「继续截图」会收起批注层并亮出悬浮球，切到目标界面点悬浮球再截一张，截完回到宫格，点哪张放大编辑哪张）并给要点标序号；点「完成」并再点一次确认后，立即把整组带标注图片与说明作为消息发送到当前对话（默认触发 AI 回复；不会先填进输入框供预览）。批注过程有草稿与操作历史，中断后可从历史继续。",
+    "en": "Floating ball: tap to capture and annotate the screen. You can keep capturing more shots (managed in a grid) and mark ordered numbers on key points. Tapping Done and confirming immediately sends the whole annotated set and note as a message to the current chat (triggers an AI reply by default; it is not placed in the input box for preview first). Drafts and history are kept so an interrupted annotation can be resumed."
   },
   "subpackages": [
     {
@@ -23,8 +23,8 @@
         "en": "Screen Annotate Tools"
       },
       "description": {
-        "zh": "常驻悬浮球截屏批注；点「完成」即把标注图与说明发送到当前对话（默认触发 AI 回复，可用 turn=record 只记录不触发），并通过宿主回执校验。",
-        "en": "Floating ball screen annotation. Done immediately sends the annotated image and note to the current chat (triggers an AI reply by default; turn=record only records it), verified by the host receipt."
+        "zh": "常驻悬浮球截屏批注，支持继续截图多张（宫格 + 序号 ①②…）；点「完成」并确认后把整组标注图与说明发送到当前对话（默认触发 AI 回复，可用 turn=record 只记录不触发），并通过宿主回执校验；保留草稿与操作历史，支持 resume_annotation 继续未完成的批注。",
+        "en": "Floating ball screen annotation with multi-shot grid and ordered numbers. Done + confirm sends the whole annotated set and note to the current chat (triggers an AI reply by default; turn=record only records it), verified by the host receipt. Drafts and history are kept so unfinished annotations can be resumed."
       }
     }
   ]

@@ -146,20 +146,74 @@ async function ipcGetSession(payload, meta) {
     var txt = await ipcReadText(ipcSessionPath());
     if (!txt) return { ok: false, error: "没有待批注的会话" };
     var s = JSON.parse(txt);
-    if (!s || !s.token || !s.imagePath) return { ok: false, error: "没有待批注的会话" };
-    var bin = await Tools.Files.readBinary(s.imagePath);
-    var b64 = bin && (bin.contentBase64 || (bin.data && bin.data.contentBase64));
-    if (!b64) return { ok: false, error: "读取图片失败" };
-    var lower = String(s.imagePath).toLowerCase();
-    var mime = lower.slice(-4) === ".png" ? "image/png" : lower.slice(-5) === ".webp" ? "image/webp" : lower.slice(-4) === ".gif" ? "image/gif" : "image/jpeg";
+    if (!s || !s.token) return { ok: false, error: "没有待批注的会话" };
+    var rawShots = Array.isArray(s.shots) && s.shots.length
+      ? s.shots
+      : (s.imagePath ? [{ id: "s0", imagePath: s.imagePath, shapes: Array.isArray(s.shapes) ? s.shapes : [] }] : []);
+    if (!rawShots.length) return { ok: false, error: "没有待批注的会话" };
+    var outShots = [];
+    for (var i = 0; i < rawShots.length; i++) {
+      var sh = rawShots[i] || {};
+      var p = sh.imagePath || "";
+      if (!p) continue;
+      var bin = await Tools.Files.readBinary(p);
+      var b64 = bin && (bin.contentBase64 || (bin.data && bin.data.contentBase64));
+      if (!b64) {
+        if (i === 0) return { ok: false, error: "读取图片失败" };
+        continue;
+      }
+      var lower = String(p).toLowerCase();
+      var mime = lower.slice(-4) === ".png" ? "image/png" : lower.slice(-5) === ".webp" ? "image/webp" : lower.slice(-4) === ".gif" ? "image/gif" : "image/jpeg";
+      outShots.push({
+        id: String(sh.id || ("s" + i)),
+        imageBase64: String(b64),
+        mime: mime,
+        shapes: Array.isArray(sh.shapes) ? sh.shapes : []
+      });
+    }
+    if (!outShots.length) return { ok: false, error: "读取图片失败" };
+    var first = outShots[0];
+    var source = s.source || "image";
     return {
       ok: true,
       token: s.token,
-      imageBase64: String(b64),
-      mime: mime,
       note: s.note || "",
-      source: s.source || "image",
+      source: source,
+      allowAdd: s.allowAdd !== undefined ? !!s.allowAdd : (source === "ball" || source === "screen"),
+      focusShotId: s.focusShotId || "",
+      paused: !!s.paused,
+      idleMs: Number(s.idleMs || s.timeoutMs) || 180000,
+      hardMs: Number(s.hardMs) || 600000,
+      shots: outShots,
+      imageBase64: first.imageBase64,
+      mime: first.mime,
+      shapes: first.shapes,
       _caller: caller
+    };
+  } catch (e) {
+    return { ok: false, error: "读取批注会话失败：" + String(e && e.message ? e.message : e) };
+  }
+}
+
+// 轻量会话状态（不含图片数据）：给批注界面轮询“收起后重新显示时是否已追加了新截图”，
+// 不依赖 WebView 页面可见性事件（后台 WebView 的定时器/事件会被系统延迟，导致卡在“收起中”）。
+async function ipcGetSessionMeta(payload, meta) {
+  try {
+    var caller = meta && meta.callerContextKey ? String(meta.callerContextKey) : "";
+    if (!caller || !/annotator/i.test(caller)) {
+      return { ok: false, error: "拒绝访问批注会话：调用方不是批注界面", _caller: caller };
+    }
+    var txt = await ipcReadText(ipcSessionPath());
+    if (!txt) return { ok: false, error: "没有待批注的会话", token: "", shotsCount: 0 };
+    var s = JSON.parse(txt);
+    if (!s || !s.token) return { ok: false, error: "没有待批注的会话", token: "", shotsCount: 0 };
+    var raw = Array.isArray(s.shots) && s.shots.length ? s.shots : (s.imagePath ? [s.imagePath] : []);
+    return {
+      ok: true,
+      token: String(s.token),
+      shotsCount: raw.length,
+      paused: !!s.paused,
+      focusShotId: s.focusShotId || ""
     };
   } catch (e) {
     return { ok: false, error: "读取批注会话失败：" + String(e && e.message ? e.message : e) };
@@ -254,6 +308,7 @@ async function ipcBallReset() {
 // 模块加载时立即注册内部通道（与 registerToolPkg 的调用时机解耦）。
 try {
   ToolPkg.ipc.on("annotate.get_session", ipcGetSession);
+  ToolPkg.ipc.on("annotate.get_session_meta", ipcGetSessionMeta);
   ToolPkg.ipc.on("annotate.log", ipcLog);
   ToolPkg.ipc.on("annotate.session_lock", ipcSessionLock);
   ToolPkg.ipc.on("annotate.ball_reset", ipcBallReset);
