@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>屏幕批注 · 多图批注与序号 效果图</title>
+<style>
+  :root{--bg:#F5F6F8;--card:#FFFFFF;--ink:#111114;--sub:#7C828C;--faint:#A6ABB3;--line:#ECEEF2;--accent:#FF612E;--accent-soft:#FFF1EB;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{padding:18px 10px 28px;background:#E7EAEE;display:flex;flex-direction:column;align-items:center;gap:12px;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif;color:var(--ink);}
+  .caption{font-size:12px;color:#5B6068;line-height:1.7;width:360px;text-align:left;}
+  .caption b{color:#111114;}
+  .phone{width:360px;height:760px;background:var(--bg);border-radius:34px;overflow:hidden;position:relative;
+    box-shadow:0 24px 60px rgba(17,20,26,.22),0 0 0 8px #15171A;flex:0 0 auto;}
+
+  .view{position:absolute;inset:0;display:none;flex-direction:column;padding:12px 14px;gap:10px;}
+  .view.on{display:flex;}
+
+  /* ---------- 顶栏 ---------- */
+  header{background:var(--card);border-radius:18px;padding:8px 10px;display:flex;align-items:center;gap:10px;flex:0 0 auto;box-shadow:0 4px 18px rgba(17,20,26,.05);}
+  .iconbtn{width:36px;height:36px;border:none;border-radius:50%;background:transparent;color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0;flex:0 0 auto;cursor:pointer;}
+  .iconbtn:active{background:#F2F3F5;}
+  .titlewrap{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;}
+  .title{font-size:15px;font-weight:650;line-height:1.2;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .sub{font-size:11px;color:#8A909A;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .done{height:34px;padding:0 14px;border:none;border-radius:999px;background:var(--accent);color:#fff;font-size:13px;font-weight:600;letter-spacing:.02em;flex:0 0 auto;cursor:pointer;white-space:nowrap;}
+  .done:active{filter:brightness(.96);}
+
+  /* ---------- 宫格页 ---------- */
+  .grid{flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-content:start;padding:2px 2px 6px;}
+  .tile{background:var(--card);border-radius:13px;padding:3px 3px 0;position:relative;box-shadow:0 4px 14px rgba(17,20,26,.05);
+    display:flex;flex-direction:column;overflow:hidden;user-select:none;touch-action:pan-y;cursor:pointer;}
+  .tile .thumb{display:block;width:100%;height:auto;aspect-ratio:3/4;border-radius:10px;background:#F1F2F5;}
+  .tile .idx{position:absolute;left:7px;top:7px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:rgba(255,255,255,.92);
+    color:#111114;font-size:10px;font-weight:650;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(17,20,26,.12);}
+  .tile .del{position:absolute;right:5px;top:5px;width:20px;height:20px;border-radius:50%;border:none;background:rgba(255,255,255,.94);color:#111114;
+    display:flex;align-items:center;justify-content:center;padding:0;box-shadow:0 1px 4px rgba(17,20,26,.14);cursor:pointer;}
+  .tile .del:active{background:#F1F2F4;}
+  .tile .meta{font-size:10px;color:var(--sub);padding:4px 4px 6px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .tile.add{border:1.5px dashed #D2D6DD;background:rgba(255,255,255,.55);box-shadow:none;align-items:center;justify-content:center;gap:6px;
+    min-height:128px;color:var(--sub);font-size:11px;font-family:inherit;padding:8px;}
+  .tile.add:active{background:rgba(255,255,255,.85);}
+  .tile.add.busy{color:var(--faint);}
+  .spin{width:22px;height:22px;border-radius:50%;border:2px solid #E3E6EA;border-top-color:var(--accent);animation:sp .8s linear infinite;}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .tile.lifting{transform:scale(1.04);box-shadow:0 14px 34px rgba(17,20,26,.18);z-index:5;position:relative;opacity:.96;}
+  .grid.reordering, .grid.reordering .tile{touch-action:none;}
+
+  /* ---------- 编辑页 ---------- */
+  #stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 0 16px;}
+  .shot-card{background:var(--card);border-radius:18px;padding:5px;box-shadow:0 12px 32px rgba(17,20,26,.10);display:flex;align-items:center;justify-content:center;max-width:100%;max-height:100%;}
+  #c{display:block;border-radius:13px;touch-action:none;background:#fff;cursor:crosshair;}
+  #hint{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:11px;color:#9AA0A8;letter-spacing:.01em;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  footer{display:flex;flex-direction:column;gap:8px;flex:0 0 auto;}
+  .note-card{background:var(--card);border-radius:14px;padding:7px 12px;box-shadow:0 4px 18px rgba(17,20,26,.04);}
+  #note{width:100%;border:none;outline:none;resize:none;background:transparent;font-family:inherit;font-size:13px;line-height:20px;color:var(--ink);
+    min-height:40px;max-height:100px;height:40px;padding:0;margin:0;display:block;overflow-y:auto;white-space:pre-wrap;}
+  #note::placeholder{color:#A6ABB3;}
+  .toolbar{background:var(--card);border-radius:18px;padding:7px 8px;display:flex;align-items:center;box-shadow:0 6px 22px rgba(17,20,26,.06);}
+  .tools{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;}
+  .tool{width:34px;height:34px;border:none;border-radius:11px;background:transparent;color:#15171A;display:flex;align-items:center;justify-content:center;padding:0;flex:0 0 auto;cursor:pointer;}
+  .tool.active{background:var(--accent-soft);color:var(--accent);}
+  .tool:active{background:#F1F2F4;}
+  .tool.active:active{background:var(--accent-soft);}
+  .sep{width:1px;height:20px;background:var(--line);margin:0 4px;flex:0 0 auto;}
+  .colors{display:flex;align-items:center;flex:0 0 auto;margin-left:auto;}
+  .dot{width:16px;height:16px;border-radius:50%;border:2px solid #fff;padding:0;box-shadow:0 0 0 1px #E3E6EA;margin:2px 3px;cursor:pointer;}
+  .dot.active{box-shadow:0 0 0 2px #111114;}
+
+  /* ---------- 提示条 ---------- */
+  #toast{position:absolute;left:50%;bottom:96px;transform:translate(-50%,8px);background:rgba(17,20,26,.9);color:#fff;font-size:12px;
+    padding:8px 14px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;z-index:20;}
+  #toast.show{opacity:1;transform:translate(-50%,0);}
+</style>
+</head>
+<body>
+
+<div class="phone">
+
+  <!-- 宫格页 -->
+  <div class="view on" id="gridView">
+    <header>
+      <button class="iconbtn" id="cancelAll" aria-label="取消整组">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div class="titlewrap">
+        <div class="title" id="gridTitle">批注 3 张</div>
+        <div class="sub">点图片进入编辑 · 长按拖动排序</div>
+      </div>
+      <button class="done" id="gridDone">完成</button>
+    </header>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <!-- 编辑页 -->
+  <div class="view" id="editView">
+    <header>
+      <button class="iconbtn" id="toGrid" aria-label="收起回宫格">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>
+      </button>
+      <div class="titlewrap">
+        <div class="title" id="editTitle">第 1 张 / 共 3 张</div>
+        <div class="sub">圈出要点，点「完成」再确认后发送整组</div>
+      </div>
+      <button class="done" id="editDone">完成</button>
+    </header>
+    <div id="stage">
+      <div class="shot-card"><canvas id="c"></canvas></div>
+      <div id="hint">自由圈画重点 · 可撤销或清空</div>
+    </div>
+    <footer>
+      <div class="note-card"><textarea id="note" maxlength="400" placeholder="补充说明（可选），整组共用一条"></textarea></div>
+      <div class="toolbar">
+        <div class="tools">
+          <button class="tool active" data-tool="pen" aria-label="画笔">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 10.5-10.5a1.8 1.8 0 0 0 0-2.6l-.4-.4a1.8 1.8 0 0 0-2.6 0L5 16l-4 4z"/><path d="M13.5 6.5l4 4"/></svg>
+          </button>
+          <button class="tool" data-tool="rect" aria-label="矩形">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="2.5"/></svg>
+          </button>
+          <button class="tool" data-tool="arrow" aria-label="箭头">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5"/><path d="M11 5h8v8"/></svg>
+          </button>
+          <button class="tool" data-tool="num" id="tool-num" aria-label="排序">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><text x="12" y="16.1" text-anchor="middle" font-size="10.5" font-weight="700" fill="currentColor" stroke="none" font-family="-apple-system,system-ui,sans-serif">1</text></svg>
+          </button>
+          <button class="tool" data-tool="undo" aria-label="撤销">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7L4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6"/></svg>
+          </button>
+          <button class="tool" data-tool="clear" aria-label="清空">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6.5 7l1 12h9l1-12"/><path d="M10 11v5M14 11v5"/></svg>
+          </button>
+        </div>
+        <div class="sep"></div>
+        <div class="colors">
+          <button class="dot active" data-color="#FF612E" style="background:#FF612E" aria-label="橙色"></button>
+          <button class="dot" data-color="#111114" style="background:#111114" aria-label="黑色"></button>
+          <button class="dot" data-color="#2F80ED" style="background:#2F80ED" aria-label="蓝色"></button>
+          <button class="dot" data-color="#27AE60" style="background:#27AE60" aria-label="绿色"></button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<div class="caption">
+  <b>怎么点：</b>点缩略图进编辑；长按缩略图（约 0.3 秒）拖动可换顺序；编辑页左上宫格键收起回宫格；点「排序」在图片中央放 ①、继续点 ②③；排序模式下按住序号可拖动、点一下选中出现 ×，点 × 删除并自动补号；宫格「继续截图」会追加一张并进入编辑；点「完成」再点一次为整组提交（模拟）。
+</div>
+
+<script>
+(function(){
+  var SHOT_W = 1080, SHOT_H = 2160;
+  var NUM_R = 54; // 序号圆半径（逻辑像素，约短边 10% 直径）
+  var CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'.split('');
+  var GRID_W = 300, GRID_H = 400;
+
+  var shots = [], nextShotId = 1, editingId = null;
+  var tool = 'pen', color = '#FF612E';
+  var draft = null, selected = null, draggingNum = null;
+
+  var gridView = document.getElementById('gridView');
+  var editView = document.getElementById('editView');
+  var gridEl = document.getElementById('grid');
+  var c = document.getElementById('c');
+  var hintEl = document.getElementById('hint');
+  var editTitle = document.getElementById('editTitle');
+  var noteEl = document.getElementById('note');
+  var toastEl = document.getElementById('toast');
+
+  /* ---------- 小工具 ---------- */
+  var toastTimer = null;
+  function toast(msg){
+    toastEl.textContent = msg; toastEl.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function(){ toastEl.classList.remove('show'); }, 2000);
+  }
+  function rr(g,x,y,w,h,r){
+    r = Math.min(r, w/2, h/2);
+    g.beginPath();
+    g.moveTo(x+r,y);
+    g.arcTo(x+w,y,x+w,y+h,r);
+    g.arcTo(x+w,y+h,x,y+h,r);
+    g.arcTo(x,y+h,x,y,r);
+    g.arcTo(x,y,x+w,y,r);
+    g.closePath();
+  }
+  function curShot(){
+    for (var i=0;i<shots.length;i++) if (shots[i].id === editingId) return shots[i];
+    return null;
+  }
+  function renumber(){
+    var n = 0;
+    for (var i=0;i<shots.length;i++){
+      var arr = shots[i].shapes;
+      for (var j=0;j<arr.length;j++){ if (arr[j].tool === 'num') arr[j]._n = ++n; }
+    }
+  }
+
+  /* ---------- 假截图 ---------- */
+  function paintShot(g, variant){
+    var W = SHOT_W, H = SHOT_H;
+    var bgs = ['#F5F6F8','#EEF2F8','#F7F3EE','#F0F5F1','#F6F1FA','#F2F4F7','#FAF4EE','#EEF6F5'];
+    g.fillStyle = bgs[variant % bgs.length]; g.fillRect(0,0,W,H);
+    // 状态栏
+    g.fillStyle = 'rgba(17,20,26,.55)'; g.font = '600 34px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.fillText('9:41', 64, 78);
+    // 标题
+    var titles = ['设置','消息','购物车','相册','订单','天气','地图','笔记'];
+    g.fillStyle = '#111114'; g.font = '700 76px system-ui, sans-serif';
+    g.fillText(titles[variant % titles.length], 64, 214);
+    g.fillStyle = '#C9CED6'; rr(g, 64, 246, 260 + (variant*37)%220, 22, 11); g.fill();
+    // 卡片列表
+    var y = 320;
+    var n = 4 + (variant % 3);
+    for (var i=0;i<n;i++){
+      var h = 170 + ((variant*37 + i*53) % 140);
+      if (y + h > H - 250) break;
+      g.fillStyle = '#FFFFFF'; rr(g, 48, y, W-96, h, 36); g.fill();
+      if ((variant + i) % 3 === 0){
+        g.fillStyle = '#FFE3D8'; rr(g, 96, y+40, 110, 110, 30); g.fill();
+        g.fillStyle = '#FF612E'; g.beginPath(); g.arc(151, y+95, 26, 0, Math.PI*2); g.fill();
+      } else {
+        g.fillStyle = '#E6EAF0'; g.beginPath(); g.arc(151, y+95, 52, 0, Math.PI*2); g.fill();
+      }
+      g.fillStyle = '#D7DCE4';
+      rr(g, 240, y+52, 300 + ((variant*13 + i*29) % 180), 34, 17); g.fill();
+      g.fillStyle = '#E7EAF0';
+      rr(g, 240, y+108, 200 + ((variant*7 + i*17) % 160), 26, 13); g.fill();
+      y += h + 26;
+    }
+    // 底栏
+    g.fillStyle = '#FFFFFF'; rr(g, 40, H-196, W-80, 132, 66); g.fill();
+    for (var k=0;k<5;k++){
+      g.fillStyle = (k === (variant % 5)) ? '#FF612E' : '#D5DAE2';
+      g.beginPath(); g.arc(140 + k*200, H-130, 22, 0, Math.PI*2); g.fill();
+    }
+  }
+
+  /* ---------- 图元绘制 ---------- */
+  function drawStrokeShape(g, sh){
+    g.save();
+    g.strokeStyle = sh.color; g.fillStyle = sh.color;
+    g.lineWidth = sh.lw; g.lineCap = 'round'; g.lineJoin = 'round';
+    if (sh.tool === 'pen'){
+      var pts = sh.points || [];
+      if (pts.length){
+        g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
+        for (var i=1;i<pts.length;i++){
+          var p0 = pts[i-1], p1 = pts[i];
+          g.quadraticCurveTo(p0.x, p0.y, (p0.x+p1.x)/2, (p0.y+p1.y)/2);
+        }
+        var last = pts[pts.length-1];
+        g.lineTo(last.x, last.y); g.stroke();
+      }
+    } else if (sh.tool === 'rect'){
+      g.strokeRect(Math.min(sh.x1,sh.x2), Math.min(sh.y1,sh.y2), Math.abs(sh.x2-sh.x1), Math.abs(sh.y2-sh.y1));
+    } else if (sh.tool === 'arrow'){
+      var ang = Math.atan2(sh.y2-sh.y1, sh.x2-sh.x1);
+      var len = sh.lw * 3.6;
+      g.beginPath(); g.moveTo(sh.x1,sh.y1); g.lineTo(sh.x2,sh.y2); g.stroke();
+      g.beginPath(); g.moveTo(sh.x2, sh.y2);
+      g.lineTo(sh.x2 - len*Math.cos(ang-0.44), sh.y2 - len*Math.sin(ang-0.44));
+      g.lineTo(sh.x2 - len*Math.cos(ang+0.44), sh.y2 - len*Math.sin(ang+0.44));
+      g.closePath(); g.fill();
+    }
+    g.restore();
+  }
+  function bubblePos(sh){
+    var r = NUM_R;
+    return { x: sh.cx + r*1.05, y: sh.cy - r*1.05, r: r*0.62 };
+  }
+  function drawBadge(g, sh, isSel){
+    var r = NUM_R;
+    g.save();
+    g.shadowColor = 'rgba(17,20,26,.28)'; g.shadowBlur = r*0.55; g.shadowOffsetY = r*0.14;
+    g.fillStyle = '#FF612E';
+    g.beginPath(); g.arc(sh.cx, sh.cy, r, 0, Math.PI*2); g.fill();
+    g.restore();
+    g.save();
+    g.strokeStyle = '#FFFFFF'; g.lineWidth = r*0.16;
+    g.beginPath(); g.arc(sh.cx, sh.cy, r, 0, Math.PI*2); g.stroke();
+    g.fillStyle = '#FFFFFF'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '700 ' + Math.round(r*1.2) + 'px -apple-system, system-ui, sans-serif';
+    g.fillText(String(sh._n || 1), sh.cx, sh.cy + r*0.06);
+    if (isSel){
+      g.strokeStyle = '#111114'; g.lineWidth = r*0.1;
+      g.beginPath(); g.arc(sh.cx, sh.cy, r*1.32, 0, Math.PI*2); g.stroke();
+      var b = bubblePos(sh);
+      g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI*2); g.fillStyle = '#111114'; g.fill();
+      g.strokeStyle = '#FFFFFF'; g.lineWidth = r*0.12;
+      g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI*2); g.stroke();
+      g.strokeStyle = '#FFFFFF'; g.lineWidth = Math.max(4, r*0.16); g.lineCap = 'round';
+      var q = b.r*0.42;
+      g.beginPath();
+      g.moveTo(b.x-q, b.y-q); g.lineTo(b.x+q, b.y+q);
+      g.moveTo(b.x+q, b.y-q); g.lineTo(b.x-q, b.y+q);
+      g.stroke();
+    }
+    g.restore();
+  }
+  function drawShotInto(g, shot, dx, dy, dw, dh){
+    g.save();
+    g.beginPath(); g.rect(dx, dy, dw, dh); g.clip();
+    var s = Math.max(dw/SHOT_W, dh/SHOT_H);
+    g.translate(dx + (dw - SHOT_W*s)/2, dy + (dh - SHOT_H*s)/2);
+    g.scale(s, s);
+    paintShot(g, shot.variant);
+    for (var i=0;i<shot.shapes.length;i++){
+      var sh = shot.shapes[i];
+      if (sh.tool === 'num') drawBadge(g, sh, false); else drawStrokeShape(g, sh);
+    }
+    g.restore();
+  }
+
+  /* ---------- 编辑页渲染 ---------- */
+  function fitEdit(){
+    var stage = document.getElementById('stage');
+    var maxW = Math.max(40, stage.clientWidth - 10);
+    var maxH = Math.max(40, stage.clientHeight - 26);
+    var s = Math.min(maxW/SHOT_W, maxH/SHOT_H);
+    c.style.width = Math.round(SHOT_W*s) + 'px';
+    c.style.height = Math.round(SHOT_H*s) + 'px';
+  }
+  function renderEdit(){
+    var shot = curShot(); if (!shot) return;
+    renumber();
+    var g = c.getContext('2d');
+    g.clearRect(0,0,SHOT_W,SHOT_H);
+    paintShot(g, shot.variant);
+    var sel = selected;
+    for (var i=0;i<shot.shapes.length;i++){
+      var sh = shot.shapes[i];
+      if (sh.tool === 'num'){ if (sh !== sel) drawBadge(g, sh, false); }
+      else drawStrokeShape(g, sh);
+    }
+    if (draft) drawStrokeShape(g, draft);
+    if (sel && shot.shapes.indexOf(sel) >= 0 && sel.tool === 'num') drawBadge(g, sel, true);
+    var idx = shots.indexOf(shot);
+    editTitle.textContent = '第 ' + (idx+1) + ' 张 / 共 ' + shots.length + ' 张';
+  }
+  function afterChange(){ renumber(); renderEdit(); }
+
+  /* ---------- 编辑画布指针 ---------- */
+  function pt(e){
+    var r = c.getBoundingClientRect();
+    return { x: (e.clientX-r.left)/r.width*SHOT_W, y: (e.clientY-r.top)/r.height*SHOT_H };
+  }
+  c.addEventListener('pointerdown', function(e){
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    var shot = curShot(); if (!shot) return;
+    var p = pt(e);
+    if (tool === 'num'){
+      if (selected && selected.tool === 'num' && shot.shapes.indexOf(selected) >= 0){
+        var b = bubblePos(selected);
+        if (Math.hypot(p.x-b.x, p.y-b.y) <= b.r*1.4){
+          shot.shapes.splice(shot.shapes.indexOf(selected), 1);
+          selected = null; afterChange(); return;
+        }
+      }
+      var hit = null;
+      for (var i=shot.shapes.length-1;i>=0;i--){
+        var s0 = shot.shapes[i];
+        if (s0.tool === 'num' && Math.hypot(p.x-s0.cx, p.y-s0.cy) <= NUM_R*2.0){ hit = s0; break; }
+      }
+      if (hit){
+        selected = hit; draggingNum = hit;
+        try { c.setPointerCapture(e.pointerId); } catch(_){}
+      } else { selected = null; }
+      renderEdit();
+      return;
+    }
+    var lw = Math.max(8, Math.round(Math.min(SHOT_W, SHOT_H)*0.012));
+    var sh = { tool: tool, color: color, lw: lw, pointerId: e.pointerId };
+    if (tool === 'pen') sh.points = [p]; else { sh.x1 = p.x; sh.y1 = p.y; sh.x2 = p.x; sh.y2 = p.y; }
+    draft = sh;
+    try { c.setPointerCapture(e.pointerId); } catch(_){}
+    renderEdit();
+  });
+  c.addEventListener('pointermove', function(e){
+    var shot = curShot(); if (!shot) return;
+    if (draggingNum){
+      var p = pt(e);
+      var pad = NUM_R*1.25;
+      draggingNum.cx = Math.max(pad, Math.min(SHOT_W-pad, p.x));
+      draggingNum.cy = Math.max(pad, Math.min(SHOT_H-pad, p.y));
+      renderEdit(); return;
+    }
+    if (!draft || e.pointerId !== draft.pointerId) return;
+    var q = pt(e);
+    if (draft.tool === 'pen'){
+      var pts = draft.points, last = pts[pts.length-1];
+      if (Math.hypot(last.x-q.x, last.y-q.y) >= 8) pts.push(q);
+    } else { draft.x2 = q.x; draft.y2 = q.y; }
+    renderEdit();
+  });
+  function endPointer(e){
+    var shot = curShot(); if (!shot) return;
+    if (draggingNum){ draggingNum = null; afterChange(); return; }
+    if (!draft) return;
+    if (e.pointerId !== undefined && e.pointerId !== draft.pointerId) return;
+    var s = draft; draft = null;
+    var valid = s.tool === 'pen' ? (s.points && s.points.length >= 1) : (Math.abs(s.x2-s.x1) > 18 || Math.abs(s.y2-s.y1) > 18);
+    if (valid) shot.shapes.push(s);
+    afterChange();
+  }
+  c.addEventListener('pointerup', endPointer);
+  c.addEventListener('pointercancel', endPointer);
+
+  /* ---------- 工具条 ---------- */
+  var HINTS = {
+    pen: '自由圈画重点 · 可撤销或清空',
+    rect: '框出问题区域 · 可撤销或清空',
+    arrow: '指向具体位置 · 可撤销或清空',
+    num: '点「排序」加下一个序号 · 拖序号移位 · 点序号可删除'
+  };
+  function setTool(t){
+    tool = t;
+    var btns = document.querySelectorAll('[data-tool]');
+    for (var i=0;i<btns.length;i++) btns[i].classList.toggle('active', btns[i].getAttribute('data-tool') === t);
+    var dots = document.querySelectorAll('.dot');
+    for (var j=0;j<dots.length;j++){
+      dots[j].style.opacity = (t === 'num') ? '.35' : '1';
+      dots[j].style.pointerEvents = (t === 'num') ? 'none' : 'auto';
+    }
+    hintEl.textContent = HINTS[t] || '';
+    if (t !== 'num') selected = null;
+    renderEdit();
+  }
+  function addNum(){
+    var shot = curShot(); if (!shot) return;
+    var cx = SHOT_W/2, cy = SHOT_H/2;
+    var step = NUM_R*2.1, k = 0;
+    while (k < 14){
+      var busy = false;
+      for (var i=0;i<shot.shapes.length;i++){
+        var s = shot.shapes[i];
+        if (s.tool === 'num' && Math.hypot(s.cx-cx, s.cy-cy) < NUM_R*2.0){ busy = true; break; }
+      }
+      if (!busy) break;
+      k++;
+      var ring = Math.ceil(k/2), sign = (k % 2 === 1) ? 1 : -1;
+      cx = SHOT_W/2 + sign*step*ring*0.78;
+      cy = SHOT_H/2 + step*ring*0.78;
+    }
+    var pad = NUM_R*1.5;
+    cx = Math.max(pad, Math.min(SHOT_W-pad, cx));
+    cy = Math.max(pad, Math.min(SHOT_H-pad, cy));
+    var sh = { tool: 'num', cx: cx, cy: cy };
+    shot.shapes.push(sh);
+    selected = sh;
+    afterChange();
+  }
+  var toolBtns = document.querySelectorAll('[data-tool]');
+  for (var ti=0; ti<toolBtns.length; ti++){
+    (function(btn){
+      btn.addEventListener('click', function(){
+        var t = btn.getAttribute('data-tool');
+        var shot = curShot();
+        if (t === 'undo'){
+          if (shot && shot.shapes.length){
+            var p = shot.shapes.pop();
+            if (p === selected) selected = null;
+            afterChange();
+          }
+          return;
+        }
+        if (t === 'clear'){
+          if (shot && shot.shapes.length){
+            shot.shapes = []; selected = null; afterChange(); toast('已清空本张标注');
+          }
+          return;
+        }
+        if (t === 'num'){
+          if (tool !== 'num'){ setTool('num'); addNum(); } else { addNum(); }
+          return;
+        }
+        setTool(t);
+      });
+    })(toolBtns[ti]);
+  }
+  var dotEls = document.querySelectorAll('.dot');
+  for (var di=0; di<dotEls.length; di++){
+    (function(d){
+      d.addEventListener('click', function(){
+        color = d.getAttribute('data-color');
+        for (var k=0;k<dotEls.length;k++) dotEls[k].classList.toggle('active', dotEls[k] === d);
+      });
+    })(dotEls[di]);
+  }
+  noteEl.addEventListener('input', function(){
+    noteEl.style.height = 'auto';
+    noteEl.style.height = Math.max(40, Math.min(100, noteEl.scrollHeight)) + 'px';
+  });
+
+  /* ---------- 宫格渲染 ---------- */
+  function metaText(shot){
+    var nums = [], other = 0;
+    for (var i=0;i<shot.shapes.length;i++){
+      var s = shot.shapes[i];
+      if (s.tool === 'num') nums.push(CIRCLED[s._n-1] || String(s._n));
+      else other++;
+    }
+    if (!shot.shapes.length) return '未标注';
+    if (nums.length && other) return nums.join('') + ' · ' + other + ' 笔';
+    if (nums.length) return '序号 ' + nums.join('');
+    return other + ' 处圈画';
+  }
+  function showView(v){
+    gridView.classList.toggle('on', v === 'grid');
+    editView.classList.toggle('on', v === 'edit');
+    if (v === 'grid') renderGrid();
+  }
+  function openEdit(id){
+    editingId = id;
+    showView('edit');
+    requestAnimationFrame(function(){ fitEdit(); renderEdit(); });
+  }
+  function renderGrid(){
+    renumber();
+    gridEl.innerHTML = '';
+    document.getElementById('gridTitle').textContent = '批注 ' + shots.length + ' 张';
+    shots.forEach(function(shot, i){
+      var tile = document.createElement('div');
+      tile.className = 'tile'; tile.dataset.id = String(shot.id);
+      var cv = document.createElement('canvas');
+      cv.className = 'thumb'; cv.width = GRID_W*2; cv.height = GRID_H*2;
+      var g = cv.getContext('2d');
+      drawShotInto(g, shot, 0, 0, GRID_W*2, GRID_H*2);
+      tile.appendChild(cv);
+
+      var idx = document.createElement('span');
+      idx.className = 'idx'; idx.textContent = String(i+1);
+      tile.appendChild(idx);
+
+      var del = document.createElement('button');
+      del.className = 'del';
+      del.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      del.setAttribute('aria-label', '移除这张');
+      del.addEventListener('click', function(ev){ ev.stopPropagation(); removeShot(shot.id); });
+      tile.appendChild(del);
+
+      var meta = document.createElement('div');
+      meta.className = 'meta'; meta.textContent = metaText(shot);
+      tile.appendChild(meta);
+
+      tile.addEventListener('click', function(){ if (!suppressClick) openEdit(shot.id); });
+      tile.addEventListener('pointerdown', function(ev){ onTileDown(ev, tile); });
+      gridEl.appendChild(tile);
+    });
+
+    var add = document.createElement('button');
+    add.className = 'tile add';
+    add.id = 'addTile';
+    add.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 8z"/><circle cx="12" cy="13.5" r="3.2"/></svg><span>继续截图</span>';
+    add.addEventListener('click', takeNewShot);
+    gridEl.appendChild(add);
+  }
+  function removeShot(id){
+    if (shots.length <= 1){ toast('至少保留一张截图'); return; }
+    shots = shots.filter(function(s){ return s.id !== id; });
+    renderGrid();
+    toast('已移除该截图 · 其余序号自动重排');
+  }
+  function takeNewShot(){
+    var add = document.getElementById('addTile');
+    if (!add || add.dataset.busy) return;
+    add.dataset.busy = '1'; add.classList.add('busy');
+    add.innerHTML = '<div class="spin"></div><span>截屏中…</span>';
+    setTimeout(function(){
+      var shot = { id: nextShotId++, variant: Math.floor(Math.random()*8), shapes: [] };
+      shots.push(shot);
+      openEdit(shot.id);
+      toast('已添加第 ' + shots.length + ' 张截图');
+    }, 650);
+  }
+
+  /* ---------- 长按拖动排序 ---------- */
+  var suppressClick = false;
+  function onTileDown(e, tile){
+    if (e.target.closest && e.target.closest('.del')) return;
+    var sx = e.clientX, sy = e.clientY, started = false;
+    var timer = setTimeout(function(){
+      started = true; suppressClick = true;
+      tile.style.touchAction = 'none';
+      tile.classList.add('lifting');
+    }, 300);
+    function cleanup(){
+      clearTimeout(timer);
+      document.removeEventListener('pointermove', mv);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+    }
+    function mv(ev){
+      if (!started){
+        if (Math.hypot(ev.clientX-sx, ev.clientY-sy) > 12) cleanup();
+        return;
+      }
+      var el = document.elementFromPoint(ev.clientX, ev.clientY);
+      var target = el && el.closest ? el.closest('.tile:not(.add)') : null;
+      if (target && target !== tile && target.parentElement === gridEl){
+        var tiles = Array.prototype.slice.call(gridEl.querySelectorAll('.tile:not(.add)'));
+        var ti = tiles.indexOf(tile), gi = tiles.indexOf(target);
+        if (gi >= 0){
+          if (ti < gi) gridEl.insertBefore(tile, target.nextSibling);
+          else gridEl.insertBefore(tile, target);
+        }
+      }
+    }
+    function up(){
+      cleanup();
+      tile.classList.remove('lifting');
+      if (!started) return;
+      var ids = Array.prototype.slice.call(gridEl.querySelectorAll('.tile:not(.add)')).map(function(t){ return Number(t.dataset.id); });
+      var next = [];
+      ids.forEach(function(id){ for (var i=0;i<shots.length;i++) if (shots[i].id === id){ next.push(shots[i]); break; } });
+      if (next.length === shots.length) shots = next;
+      renderGrid();
+      toast('顺序已调整 · 序号自动重排');
+      setTimeout(function(){ suppressClick = false; }, 60);
+    }
+    document.addEventListener('pointermove', mv);
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+  }
+
+  /* ---------- 顶栏按钮 ---------- */
+  document.getElementById('toGrid').addEventListener('click', function(){ showView('grid'); });
+  document.getElementById('cancelAll').addEventListener('click', function(){ toast('已取消整组批注（草稿保留在历史，可继续）'); });
+  function bindDone(btn){
+    var armedAt = 0;
+    btn.addEventListener('click', function(){
+      var now = Date.now();
+      if (armedAt && now - armedAt <= 4000){
+        armedAt = 0; btn.textContent = '完成';
+        toast('已发送 ' + shots.length + ' 张截图到当前对话（效果图模拟）');
+        return;
+      }
+      armedAt = now;
+      btn.textContent = '再点一次发送 ' + shots.length + ' 张';
+      (function(t){
+        setTimeout(function(){ if (armedAt === t){ armedAt = 0; btn.textContent = '完成'; } }, 4000);
+      })(armedAt);
+    });
+  }
+  bindDone(document.getElementById('gridDone'));
+  bindDone(document.getElementById('editDone'));
+
+  /* ---------- 初始数据 ---------- */
+  function seed(){
+    var s1 = { id: nextShotId++, variant: 2, shapes: [
+      { tool: 'pen', color: '#FF612E', lw: 13, points: [ {x:200,y:640},{x:380,y:690},{x:600,y:740},{x:860,y:820} ] },
+      { tool: 'num', cx: 540, cy: 1080 }
+    ]};
+    var s2 = { id: nextShotId++, variant: 0, shapes: [
+      { tool: 'rect', color: '#111114', lw: 13, x1: 120, y1: 760, x2: 960, y2: 1180 },
+      { tool: 'num', cx: 420, cy: 520 },
+      { tool: 'num', cx: 740, cy: 560 }
+    ]};
+    var s3 = { id: nextShotId++, variant: 4, shapes: [] };
+    shots = [s1, s2, s3];
+    renumber();
+  }
+  seed();
+  renderGrid();
+  showView('grid');
+  window.addEventListener('resize', function(){ if (editView.classList.contains('on')) fitEdit(); });
+})();
+</script>
+</body>
+</html>
